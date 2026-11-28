@@ -69,13 +69,16 @@ struct LogEntry {
     uint16_t ecUs[EC_LOG_KATS];       // uS/cm bei 25 °C
     bool     ecTempOk[EC_LOG_KATS];   // false -> ohne Temperaturfuehler gemessen, Temperaturzelle leer
     float    ecTemp[EC_LOG_KATS];
+    bool     ecPhOk[EC_LOG_KATS];     // pH mitgemessen (EC/pH-Meter, Byte 10-12) -> sonst leere Zelle
+    float    ecPh[EC_LOG_KATS];
 };
 
 // Eigene, tagesuebergreifende Datei fuer die EC-Messungen vom EC-Meter (eine Zeile je Messung).
 // Liegt neben den Tageslogs, ist daher auch ueber /api/logs/download abrufbar.
 #define EC_LOG_NAME "EC-Messungen.csv"
+// ph < 0: kein pH mitgemessen (leere Zelle); phCal=false -> Hinweis "pH unkalibriert".
 void storage_log_ec(time_t ts, const char* kategorie, uint16_t ec25, bool tempOk, float temp,
-                    uint16_t ecRaw, bool overrange);
+                    uint16_t ecRaw, bool overrange, float ph = -1.0f, bool phCal = true);
 
 // Ruecklauf vom Fuellstand-Modul (Abpumpe, meldet jeden Pumpzyklus per WLAN, /api/ruecklauf).
 // Eigene, tagesuebergreifende Datei, eine Zeile je Zyklus.

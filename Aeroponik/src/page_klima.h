@@ -316,7 +316,7 @@ R"rawliteral(
                     <div class="vpd-live">
                         <div class="vpd-box"><div class="status-label"><span class="de">VPD Blatt (geregelt)</span><span class="en">Leaf VPD (controlled)</span></div><div class="vpd-big"><span id="vpdLeaf">--</span> <small>kPa</small></div></div>
                         <div class="vpd-box"><div class="status-label"><span class="de">VPD Luft</span><span class="en">Air VPD</span></div><div class="vpd-big"><span id="vpdAir">--</span> <small>kPa</small></div></div>
-                        <div class="vpd-box"><div class="status-label"><span class="de">Zielbereich</span><span class="en">Target range</span> <span id="vpdPhaseNow" style="color:#999;"></span></div><div class="vpd-big"><span id="vpdSoll">--</span> <small>kPa</small></div></div>
+                        <div class="vpd-box"><div class="status-label"><span class="de">Zielbereich Blatt</span><span class="en">Leaf target range</span> <span id="vpdPhaseNow" style="color:#999;"></span></div><div class="vpd-big"><span id="vpdSoll">--</span> <small>kPa</small></div></div>
                         <div class="vpd-box"><div class="status-label"><span class="de">Befeuchter / Abluft</span><span class="en">Humidifier / exhaust</span></div><div class="vpd-big"><span id="vpdOut">--</span></div></div>
                     </div>
                     <div class="vpd-gauge" title="0 – 2,0 kPa"><div class="band" id="vpdGaugeBand"></div><div class="mark" id="vpdGaugeMark"></div></div>
@@ -336,6 +336,7 @@ R"rawliteral(
                         </select>
                         <table class="vpd-tbl"><tr><td>☀️ <span class="de">Licht an</span><span class="en">Lights on</span></td><td><b id="vpdPhaseDay">--</b> kPa</td></tr>
                                <tr><td>🌙 <span class="de">Licht aus</span><span class="en">Lights off</span></td><td><b id="vpdPhaseNight">--</b> kPa</td></tr></table>
+                        <div class="vpd-hint"><span class="de">Alle Zielwerte gelten für den <b>Blatt-VPD</b> (wie in den üblichen VPD-Tabellen), nicht für den Luft-VPD.</span><span class="en">All targets refer to the <b>leaf VPD</b> (as in the usual VPD charts), not the air VPD.</span></div>
                     </div>
                     <div>
                         <div class="status-label"><span class="de">Blatttemperatur-Offset (°C)</span><span class="en">Leaf temperature offset (°C)</span></div>
@@ -344,10 +345,10 @@ R"rawliteral(
                     </div>
                 </div>
                 <div class="vpd-grid" id="vpdCustomRow" style="display:none;">
-                    <div><div class="status-label">☀️ <span class="de">Tag min (kPa)</span><span class="en">Day min (kPa)</span></div><input type="number" id="vpdDayMin" class="vpd-in" min="0.1" max="2.5" step="0.05"></div>
-                    <div><div class="status-label">☀️ <span class="de">Tag max (kPa)</span><span class="en">Day max (kPa)</span></div><input type="number" id="vpdDayMax" class="vpd-in" min="0.1" max="2.5" step="0.05"></div>
-                    <div><div class="status-label">🌙 <span class="de">Nacht min (kPa)</span><span class="en">Night min (kPa)</span></div><input type="number" id="vpdNightMin" class="vpd-in" min="0.1" max="2.5" step="0.05"></div>
-                    <div><div class="status-label">🌙 <span class="de">Nacht max (kPa)</span><span class="en">Night max (kPa)</span></div><input type="number" id="vpdNightMax" class="vpd-in" min="0.1" max="2.5" step="0.05"></div>
+                    <div><div class="status-label">☀️ <span class="de">Tag min (kPa Blatt)</span><span class="en">Day min (kPa leaf)</span></div><input type="number" id="vpdDayMin" class="vpd-in" min="0.1" max="2.5" step="0.05"></div>
+                    <div><div class="status-label">☀️ <span class="de">Tag max (kPa Blatt)</span><span class="en">Day max (kPa leaf)</span></div><input type="number" id="vpdDayMax" class="vpd-in" min="0.1" max="2.5" step="0.05"></div>
+                    <div><div class="status-label">🌙 <span class="de">Nacht min (kPa Blatt)</span><span class="en">Night min (kPa leaf)</span></div><input type="number" id="vpdNightMin" class="vpd-in" min="0.1" max="2.5" step="0.05"></div>
+                    <div><div class="status-label">🌙 <span class="de">Nacht max (kPa Blatt)</span><span class="en">Night max (kPa leaf)</span></div><input type="number" id="vpdNightMax" class="vpd-in" min="0.1" max="2.5" step="0.05"></div>
                 </div>
                 <div class="vpd-grid">
                     <div>

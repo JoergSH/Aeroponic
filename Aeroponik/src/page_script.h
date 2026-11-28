@@ -438,17 +438,9 @@ R"rawliteral(
             upsertMesswerteBlock('zelt', t('tentValues'), src.online, src.temp, src.hum, src.co2, warn);
         }
 
-        // VPD (Vapor Pressure Deficit) aus Temperatur+Feuchte — Tetens-Formel,
-        // ohne Blatt-Temperatur-Offset (einfache/haeufigste Variante).
-        function computeVpdDisplay(temp, hum) {
-            const t = parseFloat(temp), h = parseFloat(hum);
-            if (isNaN(t) || isNaN(h)) return '--';
-            const svp = 0.6108 * Math.exp((17.27 * t) / (t + 237.3));  // kPa
-            const vpd = svp * (1 - h / 100);
-            return vpd.toFixed(2);
-        }
-
-        function messwerteBlockHtml(key, label, online, temp, hum, co2, vpd, warn) {
+        // VPD steht bewusst nicht hier: der Luft-VPD verwirrte neben dem geregelten Blatt-VPD.
+        // Ist/Ziel (Blatt) zeigt die Abluftluefter-Karte, Details der Klima-Tab.
+        function messwerteBlockHtml(key, label, online, temp, hum, co2, warn) {
             return `<div class="sensor-box" style="padding:8px;margin-top:8px;text-align:left;" id="msw_block_${key}">
                 <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.8em;color:#6c757d;">
                     <span>${label}</span>
@@ -457,7 +449,6 @@ R"rawliteral(
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
                     <div><div class="sensor-value" style="font-size:1.6em;" id="msw_temp_${key}">${temp}</div><div class="sensor-unit">°C</div></div>
                     <div><div class="sensor-value" style="font-size:1.6em;" id="msw_hum_${key}">${hum}</div><div class="sensor-unit">% <span class="de">Feuchte</span><span class="en">Humidity</span></div></div>
-                    <div><div class="sensor-value" style="font-size:1.6em;" id="msw_vpd_${key}">${vpd}</div><div class="sensor-unit">kPa VPD</div></div>
                     <div><div class="sensor-value" style="font-size:1.6em;" id="msw_co2_${key}">${co2}</div><div class="sensor-unit">ppm CO₂</div></div>
                 </div>
                 <div id="msw_warn_${key}" style="display:${warn?'block':'none'};margin-top:6px;font-size:0.75em;color:#dc3545;">⚠ ${warn||''}</div>
@@ -465,13 +456,12 @@ R"rawliteral(
         }
 
         function upsertMesswerteBlock(key, label, online, temp, hum, co2, warn) {
-            const vpd = computeVpdDisplay(temp, hum);
             const container = document.getElementById('messwerteExtra');
             if (!container) return;
             let block = document.getElementById('msw_block_' + key);
             if (!block) {
                 const wrapper = document.createElement('div');
-                wrapper.innerHTML = messwerteBlockHtml(key, label, online, temp, hum, co2, vpd, warn);
+                wrapper.innerHTML = messwerteBlockHtml(key, label, online, temp, hum, co2, warn);
                 container.appendChild(wrapper.firstChild);
                 messwerteBuilt.add(key);
                 return;
@@ -481,7 +471,6 @@ R"rawliteral(
             const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
             set('msw_temp_' + key, temp);
             set('msw_hum_'  + key, hum);
-            set('msw_vpd_'  + key, vpd);
             set('msw_co2_'  + key, co2);
             const warnEl = document.getElementById('msw_warn_' + key);
             if (warnEl) {
@@ -2376,6 +2365,18 @@ R"rawliteral(
                 if (rpmBox) rpmBox.style.display = (d.rpm !== undefined) ? '' : 'none';
                 const rpmEl = document.getElementById('fanRpm');
                 if (rpmEl && d.rpm !== undefined) rpmEl.textContent = d.rpm;
+                // VPD-Regelung: Blatt-VPD Ist/Ziel (blau = zu feucht, orange = zu trocken)
+                const vRow = document.getElementById('fanVpdRow');
+                if (vRow) {
+                    const hasV = d.vpd && d.vpd_leaf !== undefined;
+                    vRow.style.display = hasV ? 'grid' : 'none';
+                    if (hasV) {
+                        const v = +d.vpd_leaf, lo = +d.soll_min, hi = +d.soll_max, ist = document.getElementById('fanVpdIst');
+                        ist.textContent = v.toFixed(2);
+                        ist.style.color = v < lo ? '#2980b9' : v > hi ? '#e67e22' : '#28a745';
+                        document.getElementById('fanVpdSoll').textContent = lo.toFixed(2) + '–' + hi.toFixed(2);
+                    }
+                }
 
                 const sliderRow = document.getElementById('fanManualSliderRow');
                 if (sliderRow) {

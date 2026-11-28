@@ -8,12 +8,13 @@
 VpdConfig vpdConfig;
 VpdState  vpdState = { false, 0, 0, 0, 0, false, false, -1, VPD_R_SENSOR, false, 0, 0 };
 
-// Richtwerte (kPa) je Wachstumsphase: { Tag min, Tag max, Nacht min, Nacht max }
+// Richtwerte (kPa Blatt-VPD) je Wachstumsphase: { Tag min, Tag max, Nacht min, Nacht max }
+// Seit 1.26.1 jeweils +-0,1 kPa um die Mitte (vorher 0,4 kPa breit -- zu grob)
 static const float PHASE_BANDS[VPD_PHASE_COUNT - 1][4] = {
-    { 0.40f, 0.80f, 0.30f, 0.60f },   // Steckling / Keimling
-    { 0.80f, 1.20f, 0.60f, 1.00f },   // Wachstum
-    { 1.00f, 1.40f, 0.80f, 1.20f },   // Bluete frueh
-    { 1.20f, 1.60f, 1.00f, 1.40f },   // Bluete spaet
+    { 0.50f, 0.70f, 0.35f, 0.55f },   // Steckling / Keimling
+    { 0.90f, 1.10f, 0.70f, 0.90f },   // Wachstum
+    { 1.10f, 1.30f, 0.90f, 1.10f },   // Bluete frueh
+    { 1.30f, 1.50f, 1.10f, 1.30f },   // Bluete spaet
 };
 
 #define VPD_RAMP_KPA_PER_S   (0.45f / 1800.0f)   // Zielbereich wandert max. 0,45 kPa in 30 min

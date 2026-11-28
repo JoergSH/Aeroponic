@@ -2,7 +2,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-    <script>window.DEMO_FW = '1.26.0';</script>
+    <script>window.DEMO_FW = '1.26.3';</script>
     <script>
 // mock.js - Demo-Modus fuer die Aeroponik-Weboberflaeche (GitHub Pages)
 // Ersetzt window.fetch fuer alle /api/...-Aufrufe durch eine Simulation im Browser.
@@ -134,8 +134,10 @@
             spektrum: [0.08, 0.32, 0.45, 0.52, 0.70, 0.86, 1.0, 0.62].map((v, i) => Math.round(v * L * (3400 + 80 * noise(tMin, 20 + i, 15)))),
         };
     }
+    // Richtwerte wie vpdctrl.cpp (kPa*100: Tag min/max, Nacht min/max)
+    const VPD_PHASES = [[50, 70, 35, 55], [90, 110, 70, 90], [110, 130, 90, 110], [130, 150, 110, 130]];
     function vpdBand(lightOn) {
-        const v = cfg.vpd, T = [[40, 80, 30, 60], [80, 120, 60, 100], [100, 140, 80, 120], [120, 160, 100, 140]];
+        const v = cfg.vpd, T = VPD_PHASES;
         const p = v.phase < 4 ? T[v.phase] : [v.day_min, v.day_max, v.night_min, v.night_max];
         return lightOn ? [p[0] / 100, p[1] / 100] : [p[2] / 100, p[3] / 100];
     }
@@ -196,25 +198,27 @@
     }
     // EC-Messungen (EC-Handmessgerät): täglich Nährlösung + Rücklauf, gelegentlich Roh-/VE-Wasser
     function ecCsv() {
-        const rows = ['Datum,Zeit,Kategorie,EC25_uS,EC25_mS,Temp_C,EC_roh_uS,Hinweis'];
+        if (ecEdited) return ecEdited;
+        const rows = ['Datum,Zeit,Kategorie,EC25_uS,EC25_mS,Temp_C,EC_roh_uS,Hinweis,pH,Notiz'];
         const t0 = new Date(); t0.setHours(0, 0, 0, 0);
         for (let k = LOG_DAYS - 1; k >= 0; k--) {
             const day = new Date(t0.getTime() - k * 86400000), dn = dayName(day);
-            const add = (hh, mm, kat, ec) => {
+            const add = (hh, mm, kat, ec, ph, notiz) => {
                 if (day.getTime() + (hh * 60 + mm) * 60000 > Date.now()) return;
                 const temp = r1(19.5 + 1.5 * hash(day.getTime() + hh));
                 rows.push(dn + ',' + pad(hh) + ':' + pad(mm) + ':00,' + kat + ',' + ec + ',' + (ec / 1000).toFixed(2) + ',' +
-                          temp + ',' + Math.round(ec * (1 + 0.027 * (temp - 25))) + ',');
+                          temp + ',' + Math.round(ec * (1 + 0.027 * (temp - 25))) + ',,' + (ph ? ph.toFixed(2) : '') + ',' + (notiz || ''));
             };
             const n = Math.round(1350 + 120 * Math.sin(k / 2) + 40 * hash(k));
-            add(9, 12, 'Naehrloesung', n);
-            add(9, 15, 'Ruecklauf', Math.round(n * (1.08 + 0.05 * hash(k + 7))));
-            if (k % 4 === 0) add(9, 20, 'Rohwasser', Math.round(480 + 30 * hash(k + 3)));
+            add(9, 12, 'Naehrloesung', n, 5.8 + 0.15 * hash(k + 11), k % 6 === 3 ? 'frisch angesetzt' : '');
+            add(9, 15, 'Ruecklauf', Math.round(n * (1.08 + 0.05 * hash(k + 7))), 6.1 + 0.2 * hash(k + 13));
+            if (k % 4 === 0) add(9, 20, 'Rohwasser', Math.round(480 + 30 * hash(k + 3)), 7.6 + 0.1 * hash(k + 17));
             if (k % 7 === 2) add(9, 22, 'VE-Wasser', Math.round(8 + 6 * hash(k + 5)));
             if (k % 5 === 1) add(9, 25, 'Cal-Mag', Math.round(420 + 40 * hash(k + 9)));
         }
         return rows.join('\n') + '\n';
     }
+    let ecEdited = null;   // Demo: per Notiz/Upload geaenderte EC-Messungen.csv (nur bis zum Neuladen)
     function csvFor(name) {
         if (/Ruecklauf\.csv$/.test(name)) return ruecklaufCsv();
         if (/EC-Messungen\.csv$/.test(name)) return ecCsv();
@@ -334,7 +338,7 @@
             let reasons = s.vpdLeaf < lo ? 0x04 : s.vpdLeaf > hi ? 0x08 : 0x02;
             if (s.tentT > v.temp_max - 1) reasons |= 0x10;
             return Object.assign({}, v, {
-                phases: [[40, 80, 30, 60], [80, 120, 60, 100], [100, 140, 80, 120], [120, 160, 100, 140], [v.day_min, v.day_max, v.night_min, v.night_max]],
+                phases: [...VPD_PHASES, [v.day_min, v.day_max, v.night_min, v.night_max]],
                 valid: true, light_on: s.lightOn, reasons, humid_want: s.humidOn, humid_demand: s.humidOn, fan_pct: s.fanPct,
                 humid_dev: cfg.humid.enabled, fan_dev: true, vpd_air: s.vpdAir, vpd_leaf: s.vpdLeaf, soll_min: lo, soll_max: hi,
                 ah_tent: r1(absHum(s.tentT, s.tentH)), ah_room: r1(absHum(s.roomT, s.roomH)),
@@ -350,7 +354,8 @@
             rpm: cfg.lueftmodul.percent.map((p, i) => Math.round(p * 40 + [70, -60, 70, -150][i])) }),
         '/api/notify': () => Object.assign({}, cfg.notify, { ms2_online: true }),
         '/api/fan': s => Object.assign({}, cfg.fan, { vpd: cfg.vpd.enabled && cfg.vpd.use_fan, room_ok: true, room_temp: s.roomT,
-            online: true, percent: s.fanPct, rpm: s.fanRpm, target: s.fanPct, pulsed: false }),
+            online: true, percent: s.fanPct, rpm: s.fanRpm, target: s.fanPct, pulsed: false,
+            vpd_leaf: s.vpdLeaf, soll_min: s.band[0], soll_max: s.band[1] }),
         '/api/output': () => Object.assign({}, cfg.output, { analog_online: true, analog_ch1_raw: 1228, analog_ch2_raw: 0, gp8403_online: false }),
         '/api/wifi': () => ({ ssid: cfg.wifi.ssid, has_password: true, ap_active: false, connected: true, ip: '192.0.2.10',
             ap_ssid: 'Aeroponik-Setup', ap_ip: '192.168.4.1' }),
@@ -426,6 +431,10 @@
             if (path === '/api/logs/download') {
                 const txt = csvFor(url.searchParams.get('file') || '');
                 return txt ? respond(txt) : respond('not found', 404);
+            }
+            if (method === 'POST' && path === '/api/logs/upload-ec' && init && init.body instanceof FormData) {
+                const f = init.body.get('file');
+                return (f ? f.text() : Promise.resolve('')).then(t => { if (t) ecEdited = t; return respond({ ok: !!t }); });
             }
             if (method === 'POST') return respond(post(path, init && init.body));
             const s = sim(Date.now());
@@ -673,7 +682,7 @@
     <script data-goatcounter="https://growcenter.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 </head>
 <body>
-<div id="demoBanner" style="position:sticky;top:0;z-index:9999;margin:-20px -20px 16px;padding:8px 14px;background:#fff3cd;border-bottom:2px solid #f0ad4e;color:#664d03;font-size:0.9em;text-align:center;"><b>DEMO</b> &ndash; <span class="de">simulierte Werte, keine echte Anlage. Änderungen gelten nur in diesem Tab und sind nach dem Neuladen weg.</span><span class="en">simulated values, no real system. Changes only apply in this tab and are gone after reloading.</span> &middot; Firmware 1.26.0</div>
+<div id="demoBanner" style="position:sticky;top:0;z-index:9999;margin:-20px -20px 16px;padding:8px 14px;background:#fff3cd;border-bottom:2px solid #f0ad4e;color:#664d03;font-size:0.9em;text-align:center;"><b>DEMO</b> &ndash; <span class="de">simulierte Werte, keine echte Anlage. Änderungen gelten nur in diesem Tab und sind nach dem Neuladen weg.</span><span class="en">simulated values, no real system. Changes only apply in this tab and are gone after reloading.</span> &middot; Firmware 1.26.3</div>
 
     <div class="container">
         <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:14px;margin-bottom:10px;">
@@ -802,6 +811,10 @@
                         <div class="status-pair" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:0.95em;margin-top:10px;">
                             <div class="sensor-box" style="padding:8px;"><div class="sensor-value" style="font-size:1.4em;" id="fanPercent">--</div><div class="sensor-unit">% <span class="de">Leistung</span><span class="en">Power</span></div></div>
                             <div class="sensor-box" style="padding:8px;" id="fanRpmBox"><div class="sensor-value" style="font-size:1.4em;" id="fanRpm">--</div><div class="sensor-unit">RPM</div></div>
+                        </div>
+                        <div id="fanVpdRow" class="status-pair" style="display:none;grid-template-columns:1fr 1fr;gap:8px;font-size:0.95em;margin-top:8px;">
+                            <div class="sensor-box" style="padding:8px;"><div class="sensor-value" style="font-size:1.4em;" id="fanVpdIst">--</div><div class="sensor-unit">kPa <span class="de">VPD Blatt (Ist)</span><span class="en">leaf VPD (actual)</span></div></div>
+                            <div class="sensor-box" style="padding:8px;"><div class="sensor-value" style="font-size:1.4em;" id="fanVpdSoll">--</div><div class="sensor-unit">kPa <span class="de">Ziel</span><span class="en">target</span></div></div>
                         </div>
                         <div id="fanManualSliderRow" style="display:none;margin-top:12px;">
                             <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.85em;color:#6c757d;margin-bottom:4px;">
@@ -1881,7 +1894,7 @@
                     <div class="vpd-live">
                         <div class="vpd-box"><div class="status-label"><span class="de">VPD Blatt (geregelt)</span><span class="en">Leaf VPD (controlled)</span></div><div class="vpd-big"><span id="vpdLeaf">--</span> <small>kPa</small></div></div>
                         <div class="vpd-box"><div class="status-label"><span class="de">VPD Luft</span><span class="en">Air VPD</span></div><div class="vpd-big"><span id="vpdAir">--</span> <small>kPa</small></div></div>
-                        <div class="vpd-box"><div class="status-label"><span class="de">Zielbereich</span><span class="en">Target range</span> <span id="vpdPhaseNow" style="color:#999;"></span></div><div class="vpd-big"><span id="vpdSoll">--</span> <small>kPa</small></div></div>
+                        <div class="vpd-box"><div class="status-label"><span class="de">Zielbereich Blatt</span><span class="en">Leaf target range</span> <span id="vpdPhaseNow" style="color:#999;"></span></div><div class="vpd-big"><span id="vpdSoll">--</span> <small>kPa</small></div></div>
                         <div class="vpd-box"><div class="status-label"><span class="de">Befeuchter / Abluft</span><span class="en">Humidifier / exhaust</span></div><div class="vpd-big"><span id="vpdOut">--</span></div></div>
                     </div>
                     <div class="vpd-gauge" title="0 – 2,0 kPa"><div class="band" id="vpdGaugeBand"></div><div class="mark" id="vpdGaugeMark"></div></div>
@@ -1901,6 +1914,7 @@
                         </select>
                         <table class="vpd-tbl"><tr><td>☀️ <span class="de">Licht an</span><span class="en">Lights on</span></td><td><b id="vpdPhaseDay">--</b> kPa</td></tr>
                                <tr><td>🌙 <span class="de">Licht aus</span><span class="en">Lights off</span></td><td><b id="vpdPhaseNight">--</b> kPa</td></tr></table>
+                        <div class="vpd-hint"><span class="de">Alle Zielwerte gelten für den <b>Blatt-VPD</b> (wie in den üblichen VPD-Tabellen), nicht für den Luft-VPD.</span><span class="en">All targets refer to the <b>leaf VPD</b> (as in the usual VPD charts), not the air VPD.</span></div>
                     </div>
                     <div>
                         <div class="status-label"><span class="de">Blatttemperatur-Offset (°C)</span><span class="en">Leaf temperature offset (°C)</span></div>
@@ -1909,10 +1923,10 @@
                     </div>
                 </div>
                 <div class="vpd-grid" id="vpdCustomRow" style="display:none;">
-                    <div><div class="status-label">☀️ <span class="de">Tag min (kPa)</span><span class="en">Day min (kPa)</span></div><input type="number" id="vpdDayMin" class="vpd-in" min="0.1" max="2.5" step="0.05"></div>
-                    <div><div class="status-label">☀️ <span class="de">Tag max (kPa)</span><span class="en">Day max (kPa)</span></div><input type="number" id="vpdDayMax" class="vpd-in" min="0.1" max="2.5" step="0.05"></div>
-                    <div><div class="status-label">🌙 <span class="de">Nacht min (kPa)</span><span class="en">Night min (kPa)</span></div><input type="number" id="vpdNightMin" class="vpd-in" min="0.1" max="2.5" step="0.05"></div>
-                    <div><div class="status-label">🌙 <span class="de">Nacht max (kPa)</span><span class="en">Night max (kPa)</span></div><input type="number" id="vpdNightMax" class="vpd-in" min="0.1" max="2.5" step="0.05"></div>
+                    <div><div class="status-label">☀️ <span class="de">Tag min (kPa Blatt)</span><span class="en">Day min (kPa leaf)</span></div><input type="number" id="vpdDayMin" class="vpd-in" min="0.1" max="2.5" step="0.05"></div>
+                    <div><div class="status-label">☀️ <span class="de">Tag max (kPa Blatt)</span><span class="en">Day max (kPa leaf)</span></div><input type="number" id="vpdDayMax" class="vpd-in" min="0.1" max="2.5" step="0.05"></div>
+                    <div><div class="status-label">🌙 <span class="de">Nacht min (kPa Blatt)</span><span class="en">Night min (kPa leaf)</span></div><input type="number" id="vpdNightMin" class="vpd-in" min="0.1" max="2.5" step="0.05"></div>
+                    <div><div class="status-label">🌙 <span class="de">Nacht max (kPa Blatt)</span><span class="en">Night max (kPa leaf)</span></div><input type="number" id="vpdNightMax" class="vpd-in" min="0.1" max="2.5" step="0.05"></div>
                 </div>
                 <div class="vpd-grid">
                     <div>
@@ -3296,8 +3310,8 @@
             <div id="ecCards" class="ch-cards"></div>
             <div style="overflow-x:auto;margin-top:10px;"><table id="ecTable" class="ch-days"></table></div>
             <div class="ch-hint">
-                <span class="de">Werte vom EC-Meter (LOG 2 s halten, dann Kategorie wählen), auf 25 °C kompensiert. Die Datei EC-Messungen.csv auf der SD-Karte sammelt alle Messungen tagesübergreifend; zusätzlich stehen sie in den Tageslogs (Spalten EC_…). Roter Ring = über Messbereich, hohler Punkt = ohne Temperaturfühler gemessen.</span>
-                <span class="en">Values from the EC meter (hold LOG for 2 s, then pick a category), compensated to 25 °C. The file EC-Messungen.csv on the SD card collects all measurements across days; they are also in the daily logs (EC_… columns). Red ring = over range, hollow dot = measured without temperature probe.</span>
+                <span class="de">Werte vom EC-Meter (LOG 2 s halten, dann Kategorie wählen), auf 25 °C kompensiert. Die Datei EC-Messungen.csv auf der SD-Karte sammelt alle Messungen tagesübergreifend; zusätzlich stehen sie in den Tageslogs (Spalten EC_…). Roter Ring = über Messbereich, hohler Punkt = ohne Temperaturfühler gemessen. ✎ in der Tabelle: Notiz zur Messung (Spalte Notiz in der CSV).</span>
+                <span class="en">Values from the EC meter (hold LOG for 2 s, then pick a category), compensated to 25 °C. The file EC-Messungen.csv on the SD card collects all measurements across days; they are also in the daily logs (EC_… columns). Red ring = over range, hollow dot = measured without temperature probe. ✎ in the table: note for the measurement (column Notiz in the CSV).</span>
             </div>
 
             <script>
@@ -3323,7 +3337,8 @@
                 function parse(txt) {
                     const lines = txt.split(/\r?\n/), h = (lines[0] || '').split(',');
                     const di = h.indexOf('Datum'), zi = h.indexOf('Zeit'), ki = h.indexOf('Kategorie'),
-                          ei = h.indexOf('EC25_uS'), ti = h.indexOf('Temp_C'), hi = h.indexOf('Hinweis');
+                          ei = h.indexOf('EC25_uS'), ti = h.indexOf('Temp_C'), hi = h.indexOf('Hinweis'), pi = h.indexOf('pH'),
+                          ni = h.indexOf('Notiz');
                     if (di < 0 || ki < 0 || ei < 0) return [];
                     const out = [];
                     for (let i = 1; i < lines.length; i++) {
@@ -3332,9 +3347,11 @@
                         if (d.length < 3 || !d[0]) continue;
                         const k = KAT.findIndex(x => x.key === c[ki]); if (k < 0) continue;
                         const ec = parseFloat(c[ei]); if (!isFinite(ec)) continue;
-                        const tp = parseFloat(c[ti]), note = hi >= 0 ? (c[hi] || '') : '';
+                        const tp = parseFloat(c[ti]), note = hi >= 0 ? (c[hi] || '') : '', ph = pi >= 0 ? parseFloat(c[pi]) : NaN;
                         out.push({ t: new Date(d[0], d[1] - 1, d[2], z[0] || 0, z[1] || 0, z[2] || 0).getTime(), k, ec,
-                                   temp: isFinite(tp) ? tp : NaN, over: /Messbereich/.test(note), noTemp: /Temperatur/.test(note) });
+                                   temp: isFinite(tp) ? tp : NaN, over: /Messbereich/.test(note), noTemp: /Temperatur/.test(note),
+                                   ph: isFinite(ph) ? ph : NaN, phUncal: /pH unkal/.test(note),
+                                   notiz: ni >= 0 ? (c[ni] || '') : '', raw: [c[di], c[zi], c[ki]] });
                     }
                     return out.sort((a, b) => a.t - b.t);
                 }
@@ -3398,6 +3415,45 @@
                         await load();
                     } catch (e) {
                         $('ecStatus').textContent = L('Upload fehlgeschlagen: ', 'Upload failed: ') + e;
+                    }
+                }
+
+                // Notiz zu einer Messung: Datei frisch holen, nur die Zelle "Notiz" dieser Zeile aendern
+                // (Spalte ggf. anlegen) und ueber denselben Weg wie "CSV hochladen" zurueckschreiben.
+                const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+                async function editNote(r) {
+                    const n = prompt(L('Notiz zur Messung ', 'Note for measurement ') + fDate(r.t) + ' ' + fTime(r.t) + ' (' +
+                                     L(KAT[r.k].de, KAT[r.k].en) + '):', r.notiz);
+                    if (n === null) return;
+                    const notiz = n.replace(/[\r\n]+/g, ' ').replace(/,/g, ';').replace(/"/g, "'").trim();
+                    if (notiz === r.notiz) return;
+                    $('ecStatus').textContent = L('Speichere Notiz …', 'Saving note …');
+                    try {
+                        const resp = await fetch('/api/logs/download?file=' + encodeURIComponent(FILE));
+                        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                        const lines = (await resp.text()).replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l !== '');
+                        const h = (lines[0] || '').split(',');
+                        let ni = h.indexOf('Notiz');
+                        if (ni < 0) { h.push('Notiz'); ni = h.length - 1; lines[0] = h.join(','); }
+                        const di = h.indexOf('Datum'), zi = h.indexOf('Zeit'), ki = h.indexOf('Kategorie');
+                        let hit = -1;
+                        for (let i = 1; i < lines.length; i++) {
+                            const c = lines[i].split(',');
+                            if (c[di] === r.raw[0] && c[zi] === r.raw[1] && c[ki] === r.raw[2]) hit = i;
+                        }
+                        if (hit < 0) throw new Error(L('Messung nicht mehr in der Datei', 'measurement no longer in the file'));
+                        const c = lines[hit].split(',');
+                        while (c.length <= ni) c.push('');
+                        c[ni] = notiz;
+                        lines[hit] = c.join(',');
+                        const fd = new FormData();
+                        fd.append('file', new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }), FILE);
+                        const up = await fetch('/api/logs/upload-ec', { method: 'POST', body: fd });
+                        const d = await up.json().catch(() => ({}));
+                        if (!up.ok || !d.ok) throw new Error(d.error || up.status);
+                        await load();
+                    } catch (e) {
+                        $('ecStatus').textContent = L('Notiz nicht gespeichert: ', 'Note not saved: ') + (e.message || e);
                     }
                 }
 
@@ -3479,8 +3535,10 @@
 
                 function hoverText(r) {
                     return fDate(r.t) + ' ' + fTime(r.t) + ' · ' + L(KAT[r.k].de, KAT[r.k].en) + ' · ' + fMs(r.ec) + ' mS/cm' +
+                           (isFinite(r.ph) ? ' · pH ' + r.ph.toFixed(2) : '') +
                            (isFinite(r.temp) ? ' · ' + r.temp.toFixed(1) + ' °C' : '') +
-                           (r.over ? L(' · über Messbereich', ' · over range') : '') + (r.noTemp ? L(' · ohne Temperaturfühler', ' · no temperature probe') : '');
+                           (r.over ? L(' · über Messbereich', ' · over range') : '') + (r.noTemp ? L(' · ohne Temperaturfühler', ' · no temperature probe') : '') +
+                           (r.notiz ? ' · ' + r.notiz : '');
                 }
 
                 function renderCards() {
@@ -3506,7 +3564,8 @@
                             }
                         }
                         return '<div class="ch-card" style="border-left-color:' + kat.color + ';">' + head +
-                               '<div class="ch-c-main">' + fMs(r.ec) + ' <small>mS/cm</small></div>' +
+                               '<div class="ch-c-main">' + fMs(r.ec) + ' <small>mS/cm</small>' +
+                               (isFinite(r.ph) ? ' &nbsp;' + r.ph.toFixed(2) + ' <small>pH</small>' : '') + '</div>' +
                                '<div class="ch-c-sub">' + sub + (r.over ? ' · <b style="color:#e74c3c;">' + L('über Messbereich', 'over range') + '</b>' : '') + '</div>' +
                                (delta ? '<div class="ch-c-sub">' + delta + '</div>' : '') + extra + '</div>';
                     }).join('');
@@ -3514,14 +3573,21 @@
 
                 function renderTable(rows) {
                     const last = rows.slice(-50).reverse();
+                    E.tableRows = last;
                     if (!last.length) { $('ecTable').innerHTML = ''; return; }
                     $('ecTable').innerHTML = '<tr><th>' + L('Datum', 'Date') + '</th><th>' + L('Zeit', 'Time') + '</th><th style="text-align:left;">' +
-                        L('Kategorie', 'Category') + '</th><th>mS/cm</th><th>µS/cm</th><th>°C</th><th style="text-align:left;">' + L('Hinweis', 'Note') + '</th></tr>' +
-                        last.map(r => '<tr><td>' + fDate(r.t) + '</td><td>' + fTime(r.t) + '</td><td style="text-align:left;"><span class="ch-sw" style="background:' +
+                        L('Kategorie', 'Category') + '</th><th>mS/cm</th><th>µS/cm</th><th>pH</th><th>°C</th><th style="text-align:left;">' + L('Hinweis', 'Remark') +
+                        '</th><th style="text-align:left;">' + L('Notiz', 'Note') + '</th></tr>' +
+                        last.map((r, i) => '<tr><td>' + fDate(r.t) + '</td><td>' + fTime(r.t) + '</td><td style="text-align:left;"><span class="ch-sw" style="background:' +
                             KAT[r.k].color + ';"></span>' + L(KAT[r.k].de, KAT[r.k].en) + '</td><td><b>' + fMs(r.ec) + '</b></td><td>' + Math.round(r.ec) +
+                            '</td><td>' + (isFinite(r.ph) ? r.ph.toFixed(2) : '–') +
                             '</td><td>' + (isFinite(r.temp) ? r.temp.toFixed(1) : '–') + '</td><td style="text-align:left;">' +
-                            (r.over ? L('über Messbereich', 'over range') : r.noTemp ? L('ohne Temperaturfühler', 'no temperature probe') : '') + '</td></tr>').join('') +
-                        (rows.length > 50 ? '<tr><td colspan="7" style="text-align:left;color:#999;">' + L('… ältere Messungen in der CSV-Datei', '… older measurements in the CSV file') + '</td></tr>' : '');
+                            [r.over ? L('über Messbereich', 'over range') : r.noTemp ? L('ohne Temperaturfühler', 'no temperature probe') : '',
+                             r.phUncal ? L('pH unkalibriert', 'pH uncalibrated') : ''].filter(x => x).join(' · ') +
+                            '</td><td style="text-align:left;white-space:normal;min-width:140px;">' + esc(r.notiz) +
+                            ' <button class="ch-btn ec-note-btn" data-i="' + i + '" style="padding:1px 6px;" title="' +
+                            L('Notiz bearbeiten', 'Edit note') + '">✎</button></td></tr>').join('') +
+                        (rows.length > 50 ? '<tr><td colspan="9" style="text-align:left;color:#999;">' + L('… ältere Messungen in der CSV-Datei', '… older measurements in the CSV file') + '</td></tr>' : '');
                 }
 
                 function wire() {
@@ -3533,6 +3599,10 @@
                         if (f) upload(f);
                     });
                     $('ecRange').addEventListener('change', () => { if (E.loaded) render(); });
+                    $('ecTable').addEventListener('click', ev => {
+                        const b = ev.target.closest('.ec-note-btn');
+                        if (b && E.tableRows && E.tableRows[+b.dataset.i]) editNote(E.tableRows[+b.dataset.i]);
+                    });
                     const cv = $('ecCanvas');
                     cv.addEventListener('mousemove', ev => {
                         const b = cv.getBoundingClientRect(), mx = ev.clientX - b.left, my = ev.clientY - b.top;
@@ -4227,17 +4297,9 @@
             upsertMesswerteBlock('zelt', t('tentValues'), src.online, src.temp, src.hum, src.co2, warn);
         }
 
-        // VPD (Vapor Pressure Deficit) aus Temperatur+Feuchte — Tetens-Formel,
-        // ohne Blatt-Temperatur-Offset (einfache/haeufigste Variante).
-        function computeVpdDisplay(temp, hum) {
-            const t = parseFloat(temp), h = parseFloat(hum);
-            if (isNaN(t) || isNaN(h)) return '--';
-            const svp = 0.6108 * Math.exp((17.27 * t) / (t + 237.3));  // kPa
-            const vpd = svp * (1 - h / 100);
-            return vpd.toFixed(2);
-        }
-
-        function messwerteBlockHtml(key, label, online, temp, hum, co2, vpd, warn) {
+        // VPD steht bewusst nicht hier: der Luft-VPD verwirrte neben dem geregelten Blatt-VPD.
+        // Ist/Ziel (Blatt) zeigt die Abluftluefter-Karte, Details der Klima-Tab.
+        function messwerteBlockHtml(key, label, online, temp, hum, co2, warn) {
             return `<div class="sensor-box" style="padding:8px;margin-top:8px;text-align:left;" id="msw_block_${key}">
                 <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.8em;color:#6c757d;">
                     <span>${label}</span>
@@ -4246,7 +4308,6 @@
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
                     <div><div class="sensor-value" style="font-size:1.6em;" id="msw_temp_${key}">${temp}</div><div class="sensor-unit">°C</div></div>
                     <div><div class="sensor-value" style="font-size:1.6em;" id="msw_hum_${key}">${hum}</div><div class="sensor-unit">% <span class="de">Feuchte</span><span class="en">Humidity</span></div></div>
-                    <div><div class="sensor-value" style="font-size:1.6em;" id="msw_vpd_${key}">${vpd}</div><div class="sensor-unit">kPa VPD</div></div>
                     <div><div class="sensor-value" style="font-size:1.6em;" id="msw_co2_${key}">${co2}</div><div class="sensor-unit">ppm CO₂</div></div>
                 </div>
                 <div id="msw_warn_${key}" style="display:${warn?'block':'none'};margin-top:6px;font-size:0.75em;color:#dc3545;">⚠ ${warn||''}</div>
@@ -4254,13 +4315,12 @@
         }
 
         function upsertMesswerteBlock(key, label, online, temp, hum, co2, warn) {
-            const vpd = computeVpdDisplay(temp, hum);
             const container = document.getElementById('messwerteExtra');
             if (!container) return;
             let block = document.getElementById('msw_block_' + key);
             if (!block) {
                 const wrapper = document.createElement('div');
-                wrapper.innerHTML = messwerteBlockHtml(key, label, online, temp, hum, co2, vpd, warn);
+                wrapper.innerHTML = messwerteBlockHtml(key, label, online, temp, hum, co2, warn);
                 container.appendChild(wrapper.firstChild);
                 messwerteBuilt.add(key);
                 return;
@@ -4270,7 +4330,6 @@
             const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
             set('msw_temp_' + key, temp);
             set('msw_hum_'  + key, hum);
-            set('msw_vpd_'  + key, vpd);
             set('msw_co2_'  + key, co2);
             const warnEl = document.getElementById('msw_warn_' + key);
             if (warnEl) {
@@ -6165,6 +6224,18 @@
                 if (rpmBox) rpmBox.style.display = (d.rpm !== undefined) ? '' : 'none';
                 const rpmEl = document.getElementById('fanRpm');
                 if (rpmEl && d.rpm !== undefined) rpmEl.textContent = d.rpm;
+                // VPD-Regelung: Blatt-VPD Ist/Ziel (blau = zu feucht, orange = zu trocken)
+                const vRow = document.getElementById('fanVpdRow');
+                if (vRow) {
+                    const hasV = d.vpd && d.vpd_leaf !== undefined;
+                    vRow.style.display = hasV ? 'grid' : 'none';
+                    if (hasV) {
+                        const v = +d.vpd_leaf, lo = +d.soll_min, hi = +d.soll_max, ist = document.getElementById('fanVpdIst');
+                        ist.textContent = v.toFixed(2);
+                        ist.style.color = v < lo ? '#2980b9' : v > hi ? '#e67e22' : '#28a745';
+                        document.getElementById('fanVpdSoll').textContent = lo.toFixed(2) + '–' + hi.toFixed(2);
+                    }
+                }
 
                 const sliderRow = document.getElementById('fanManualSliderRow');
                 if (sliderRow) {

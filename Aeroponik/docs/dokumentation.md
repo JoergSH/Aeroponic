@@ -593,11 +593,13 @@ Seit FW 1.21.0 (`vpdctrl.cpp`). Führt **Befeuchter und Abluftlüfter gemeinsam*
 
 | Phase | ☀️ Licht an | 🌙 Licht aus |
 |---|---|---|
-| Steckling / Keimling | 0,40–0,80 kPa | 0,30–0,60 kPa |
-| Wachstum | 0,80–1,20 kPa | 0,60–1,00 kPa |
-| Blüte früh | 1,00–1,40 kPa | 0,80–1,20 kPa |
-| Blüte spät | 1,20–1,60 kPa | 1,00–1,40 kPa |
+| Steckling / Keimling | 0,50–0,70 kPa | 0,35–0,55 kPa |
+| Wachstum | 0,90–1,10 kPa | 0,70–0,90 kPa |
+| Blüte früh | 1,10–1,30 kPa | 0,90–1,10 kPa |
+| Blüte spät | 1,30–1,50 kPa | 1,10–1,30 kPa |
 | Eigene Werte | frei einstellbar | frei einstellbar |
+
+Alle Werte gelten für den **Blatt-VPD** (siehe Blatttemperatur-Offset), wie in den üblichen VPD-Tabellen.
 
 Beim Wechsel Licht an/aus wandert der Bereich gleitend (max. 0,45 kPa in 30 min), damit Befeuchter und Lüfter nicht schlagartig umschalten.
 
@@ -661,14 +663,14 @@ Optionaler eCO₂-Sensor für die Raumluft am selben I2C-Bus (Adresse `0x52`, z.
 
 #### VPD (Vapor Pressure Deficit)
 
-Berechnet aus **Zelt**-Temperatur und -Feuchte (RS485-Multisensor) nach der Tetens-Formel, serverseitig identisch zur UI-Berechnung:
+Luft-VPD, berechnet aus **Zelt**-Temperatur und -Feuchte (RS485-Multisensor) nach der Tetens-Formel:
 
 ```c
 SVP = 0.6108 × exp(17.27 × T / (T + 237.3))   // kPa
 VPD = SVP × (1 − RH / 100)
 ```
 
-Anzeige zwischen Luftfeuchte und CO₂ in der Messwerte-Karte; Raum- und Zelttemperatur zusammen sind zusätzlich Grundlage der [Lüfter-Differenzmodi](#abluftlüfter).
+Er steht im Log (`ZeltVPD_kPa`), in der Auswertung und im Klima-Tab. Die Startseite zeigt seit FW 1.26.1 keinen Luft-VPD mehr in der Messwerte-Karte; bei aktiver [VPD-Regelung](#vpd-regelung) stehen stattdessen **Blatt-VPD Ist und Ziel** in der Abluftlüfter-Karte (blau = zu feucht, grün = im Ziel, orange = zu trocken). Raum- und Zelttemperatur zusammen sind zusätzlich Grundlage der [Lüfter-Differenzmodi](#abluftlüfter).
 
 ### Daten-Log & Download
 
@@ -704,6 +706,7 @@ Eine CSV-Datei pro Tag (`/JJJJ-MM-TT.csv`) auf der MicroSD-Karte, Schreibinterva
 | `MS2_Abfragen` / `MS2_Timeouts` | RS485-Abfragen an den Zelt-Sensor (Adresse 0x20, alle 15 s) seit der vorigen Zeile und wie viele davon unbeantwortet blieben. Eine einzige ausbleibende Antwort genügt, damit der Master den Sensor bis zur nächsten erfolgreichen Abfrage als offline führt (leere Zelt-Spalten) — die Zähler zeigen solche Aussetzer auch zwischen zwei Log-Zeilen (seit FW 1.20.2) |
 | `VPD_Blatt_kPa`, `VPD_Soll_min`, `VPD_Soll_max` | [VPD-Regelung](#vpd-regelung): geregelter Blatt-VPD und aktueller (ggf. gerade wandernder) Zielbereich; leer, wenn die Regelung aus ist (seit FW 1.21.0) |
 | `EC_Naehr_uS`, `EC_Rueck_uS`, `EC_CalMag_uS`, `EC_Roh_uS`, `EC_VE_uS` (je mit `…_Temp_C`) | Messungen vom EC-Handmessgerät je Kategorie (EC bei 25 °C und Messtemperatur), nur in der Zeile direkt nach der Messung |
+| `pH_Naehr`, `pH_Rueck`, `pH_CalMag`, `pH_Roh`, `pH_VE` | pH-Wert derselben Messung, nur vom EC/pH-Meter (leer ohne pH-Sonde oder bei ungültigem Wert; seit FW 1.26.2) |
 
 > **Automatische Migration:** Trifft die Firmware beim Schreiben auf eine bereits vorhandene Tagesdatei mit dem alten, kürzeren Spaltenformat (vor dieser Erweiterung), wird diese zu `_alt.csv` umbenannt (Daten bleiben erhalten) und eine neue Datei mit vollständigem Header begonnen — kein Vermischen unterschiedlicher Spaltenzahlen in einer Datei.
 
@@ -711,7 +714,7 @@ Eine CSV-Datei pro Tag (`/JJJJ-MM-TT.csv`) auf der MicroSD-Karte, Schreibinterva
 
 | Datei | Inhalt |
 |---|---|
-| `EC-Messungen.csv` | alle Messungen vom EC-Handmessgerät, tagesübergreifend: `Datum,Zeit,Kategorie,EC25_uS,EC25_mS,Temp_C,EC_roh_uS,Hinweis` |
+| `EC-Messungen.csv` | alle Messungen vom EC-Handmessgerät, tagesübergreifend: `Datum,Zeit,Kategorie,EC25_uS,EC25_mS,Temp_C,EC_roh_uS,Hinweis,pH,Notiz` (Spalten `pH` und `Notiz` seit FW 1.26.2 bzw. 1.26.3, vorhandene Dateien bekommen sie automatisch; `Hinweis` ggf. „pH unkalibriert“). Die Auswertung zeigt pH in den Karten und der Tabelle, nicht auf der Startseite. `Notiz` trägt man in der Tabelle der Auswertung mit ✎ ein (Kommas werden zu Semikolons) |
 | `Ruecklauf.csv` | ein abgeschlossener Pumpzyklus des Füllstand-Moduls je Zeile: `Datum,Zeit,Dauer_s,BisMIN_s,Art,Volumen_ml` |
 
 #### Download & Löschen (Konfiguration → Daten-Log)
@@ -1418,11 +1421,13 @@ Since FW 1.21.0 (`vpdctrl.cpp`). Drives the **humidifier and the exhaust fan tog
 
 | Stage | ☀️ Lights on | 🌙 Lights off |
 |---|---|---|
-| Clone / seedling | 0.40–0.80 kPa | 0.30–0.60 kPa |
-| Vegetative | 0.80–1.20 kPa | 0.60–1.00 kPa |
-| Early flower | 1.00–1.40 kPa | 0.80–1.20 kPa |
-| Late flower | 1.20–1.60 kPa | 1.00–1.40 kPa |
+| Clone / seedling | 0.50–0.70 kPa | 0.35–0.55 kPa |
+| Vegetative | 0.90–1.10 kPa | 0.70–0.90 kPa |
+| Early flower | 1.10–1.30 kPa | 0.90–1.10 kPa |
+| Late flower | 1.30–1.50 kPa | 1.10–1.30 kPa |
 | Custom | freely adjustable | freely adjustable |
+
+All values refer to the **leaf VPD** (see leaf temperature offset), as in the usual VPD charts.
 
 When the lights switch on/off, the range moves gradually (max. 0.45 kPa in 30 min) so humidifier and fan don't switch abruptly.
 
@@ -1486,14 +1491,14 @@ Optional eCO₂ sensor for room air on the same I2C bus (address `0x52`, e.g. DF
 
 #### VPD (Vapor Pressure Deficit)
 
-Calculated from **tent** temperature and humidity (RS485 multisensor) using the Tetens formula, identical server-side to the UI calculation:
+Air VPD, calculated from **tent** temperature and humidity (RS485 multisensor) using the Tetens formula:
 
 ```c
 SVP = 0.6108 × exp(17.27 × T / (T + 237.3))   // kPa
 VPD = SVP × (1 − RH / 100)
 ```
 
-Displayed between humidity and CO₂ in the measurements card; room and tent temperature together are also the basis for the [fan differential modes](#exhaust-fan).
+It is logged (`ZeltVPD_kPa`) and shown in the analysis and the Climate tab. Since FW 1.26.1 the home page no longer shows the air VPD in the measurements card; with [VPD control](#vpd-control) active, the exhaust fan card shows the **actual and target leaf VPD** instead (blue = too humid, green = on target, orange = too dry). Room and tent temperature together are also the basis for the [fan differential modes](#exhaust-fan).
 
 ### Data Log & Download
 
@@ -1529,6 +1534,7 @@ One CSV file per day (`/YYYY-MM-DD.csv`) on the MicroSD card, write interval **1
 | `MS2_Abfragen` / `MS2_Timeouts` | RS485 polls of the tent sensor (address 0x20, every 15 s) since the previous row and how many of them went unanswered. A single missing reply is enough for the master to treat the sensor as offline until the next successful poll (empty tent columns) — the counters show such dropouts even between two log rows (since FW 1.20.2) |
 | `VPD_Blatt_kPa`, `VPD_Soll_min`, `VPD_Soll_max` | [VPD control](#vpd-control): controlled leaf VPD and current (possibly moving) target range; empty when the control is off (since FW 1.21.0) |
 | `EC_Naehr_uS`, `EC_Rueck_uS`, `EC_CalMag_uS`, `EC_Roh_uS`, `EC_VE_uS` (each with `…_Temp_C`) | Measurements from the EC handheld meter per category (EC at 25 °C and measuring temperature), only in the row right after the measurement |
+| `pH_Naehr`, `pH_Rueck`, `pH_CalMag`, `pH_Roh`, `pH_VE` | pH of the same measurement, EC/pH meter only (empty without pH probe or with an invalid value; since FW 1.26.2) |
 
 > **Automatic migration:** If the firmware encounters an existing daily file with the old, shorter column format (prior to this extension) when writing, it renames it to `_alt.csv` (data is preserved) and starts a new file with the full header — no mixing of different column counts within one file.
 
@@ -1536,7 +1542,7 @@ One CSV file per day (`/YYYY-MM-DD.csv`) on the MicroSD card, write interval **1
 
 | File | Content |
 |---|---|
-| `EC-Messungen.csv` | all measurements from the EC handheld meter, across days: `Datum,Zeit,Kategorie,EC25_uS,EC25_mS,Temp_C,EC_roh_uS,Hinweis` |
+| `EC-Messungen.csv` | all measurements from the EC handheld meter, across days: `Datum,Zeit,Kategorie,EC25_uS,EC25_mS,Temp_C,EC_roh_uS,Hinweis,pH,Notiz` (columns `pH` and `Notiz` since FW 1.26.2 and 1.26.3, existing files get them automatically; `Hinweis` may say "pH unkalibriert"). The analysis page shows pH in the cards and the table, not on the home page. `Notiz` is entered in the analysis table with ✎ (commas become semicolons) |
 | `Ruecklauf.csv` | one completed pump cycle of the level module per row: `Datum,Zeit,Dauer_s,BisMIN_s,Art,Volumen_ml` |
 
 #### Download & Delete (Configuration → Data Log)

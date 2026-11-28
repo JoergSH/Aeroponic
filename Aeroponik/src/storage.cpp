@@ -20,26 +20,71 @@ bool storage_init(SPIClass &spi) {
 
 bool storage_is_ok() { return sdOk; }
 
+// Notiz: wird nur in der Auswertung (Tabelle, ✎) eingetragen, die Steuerung schreibt sie leer.
+#define EC_LOG_HEADER "Datum,Zeit,Kategorie,EC25_uS,EC25_mS,Temp_C,EC_roh_uS,Hinweis,pH,Notiz"
+
+static bool csvHasCol(const String& head, const char* col) {
+    String h = "," + head + ",";
+    return h.indexOf("," + String(col) + ",") >= 0;
+}
+
+// Vorhandene EC-Messungen.csv ohne Spalte pH/Notiz (aeltere FW oder hochgeladene Fassung): nur die
+// Kopfzeile ergaenzen, die alten Zeilen bleiben unveraendert (fehlende Zellen = leer).
+static void ecLogMigrateHeader(const char* path) {
+    File in = SD.open(path, FILE_READ);
+    if (!in) return;
+    String head = in.readStringUntil('\n');
+    head.trim();
+    String add = "";
+    if (!csvHasCol(head, "pH"))    add += ",pH";
+    if (!csvHasCol(head, "Notiz")) add += ",Notiz";
+    if (!add.length()) { in.close(); return; }
+    const char* tmp = "/EC-Messungen.mig";
+    if (SD.exists(tmp)) SD.remove(tmp);
+    File out = SD.open(tmp, FILE_WRITE);
+    if (!out) { in.close(); return; }
+    out.print(head);
+    out.println(add);
+    uint8_t buf[512];
+    while (in.available()) {
+        size_t n = in.read(buf, sizeof(buf));
+        if (!n) break;
+        out.write(buf, n);
+    }
+    in.close();
+    out.close();
+    SD.remove(path);
+    if (SD.rename(tmp, path)) dbgPrintf("[SD] %s: Spalte(n) %s ergaenzt\n", path, add.c_str() + 1);
+    else                      dbgPrintf("[SD] %s: Umbenennen nach pH-Migration fehlgeschlagen\n", path);
+}
+
 void storage_log_ec(time_t ts, const char* kategorie, uint16_t ec25, bool tempOk, float temp,
-                    uint16_t ecRaw, bool overrange) {
+                    uint16_t ecRaw, bool overrange, float ph, bool phCal) {
     if (!sdOk) return;
     struct tm t;
     gmtime_r(&ts, &t);   // RTC laeuft auf Ortszeit, siehe storage_log()
     const char* path = "/" EC_LOG_NAME;
     bool isNew = !SD.exists(path);
+    if (!isNew) ecLogMigrateHeader(path);
     File f = SD.open(path, FILE_APPEND);
     if (!f) {
         dbgPrintf("[SD] Öffnen fehlgeschlagen: %s\n", path);
         return;
     }
-    if (isNew) f.println("Datum,Zeit,Kategorie,EC25_uS,EC25_mS,Temp_C,EC_roh_uS,Hinweis");
-    char line[128];
-    const char* hinweis = overrange ? "ueber Messbereich" : (!tempOk ? "ohne Temperaturfuehler" : "");
+    if (isNew) f.println(EC_LOG_HEADER);
+    char line[160];
+    char hinweis[48];
+    snprintf(hinweis, sizeof(hinweis), "%s%s%s",
+             overrange ? "ueber Messbereich" : (!tempOk ? "ohne Temperaturfuehler" : ""),
+             (ph >= 0 && !phCal && (overrange || !tempOk)) ? " / " : "",
+             (ph >= 0 && !phCal) ? "pH unkalibriert" : "");
     char tempTxt[8] = "";
     if (tempOk) snprintf(tempTxt, sizeof(tempTxt), "%.1f", temp);
-    snprintf(line, sizeof(line), "%04d-%02d-%02d,%02d:%02d:%02d,%s,%u,%.2f,%s,%u,%s",
+    char phTxt[8] = "";
+    if (ph >= 0) snprintf(phTxt, sizeof(phTxt), "%.2f", ph);
+    snprintf(line, sizeof(line), "%04d-%02d-%02d,%02d:%02d:%02d,%s,%u,%.2f,%s,%u,%s,%s",
              t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec,
-             kategorie, ec25, ec25 / 1000.0f, tempTxt, ecRaw, hinweis);
+             kategorie, ec25, ec25 / 1000.0f, tempTxt, ecRaw, hinweis, phTxt);
     f.println(line);
     f.close();
 }
@@ -84,7 +129,7 @@ void storage_log(time_t ts, const LogEntry &e) {
         if (check) {
             String firstLine = check.readStringUntil('\n');
             check.close();
-            if (firstLine.indexOf("EC_VE_Temp_C") < 0) {
+            if (firstLine.indexOf("pH_VE") < 0) {
                 // Mehrere Formatwechsel am selben Tag (mehrere Updates): nie ein vorhandenes
                 // _alt ueberschreiben, sondern _alt2, _alt3 ... verwenden (sonst Datenverlust).
                 char oldName[32];
@@ -113,7 +158,8 @@ void storage_log(time_t ts, const LogEntry &e) {
                    "CO2Steckdose,HumidSteckdose,WLAN_dBm,WLAN_Abbrueche,EspNow_online,HeapMin_kB,"
                    "MS2_Abfragen,MS2_Timeouts,VPD_Blatt_kPa,VPD_Soll_min,VPD_Soll_max,"
                    "EC_Naehr_uS,EC_Naehr_Temp_C,EC_Rueck_uS,EC_Rueck_Temp_C,EC_CalMag_uS,EC_CalMag_Temp_C,"
-                   "EC_Roh_uS,EC_Roh_Temp_C,EC_VE_uS,EC_VE_Temp_C");
+                   "EC_Roh_uS,EC_Roh_Temp_C,EC_VE_uS,EC_VE_Temp_C,"
+                   "pH_Naehr,pH_Rueck,pH_CalMag,pH_Roh,pH_VE");
     }
 
     char zeit[9];
@@ -157,6 +203,8 @@ void storage_log(time_t ts, const LogEntry &e) {
         line += "," + (e.ecValid[k] ? String(e.ecUs[k]) : String("")) +
                 "," + (e.ecValid[k] && e.ecTempOk[k] ? String(e.ecTemp[k], 1) : String(""));
     }
+    for (uint8_t k = 0; k < EC_LOG_KATS; k++)
+        line += "," + (e.ecValid[k] && e.ecPhOk[k] ? String(e.ecPh[k], 2) : String(""));
 
     f.println(line);
     f.close();

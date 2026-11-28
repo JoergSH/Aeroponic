@@ -128,8 +128,10 @@
             spektrum: [0.08, 0.32, 0.45, 0.52, 0.70, 0.86, 1.0, 0.62].map((v, i) => Math.round(v * L * (3400 + 80 * noise(tMin, 20 + i, 15)))),
         };
     }
+    // Richtwerte wie vpdctrl.cpp (kPa*100: Tag min/max, Nacht min/max)
+    const VPD_PHASES = [[50, 70, 35, 55], [90, 110, 70, 90], [110, 130, 90, 110], [130, 150, 110, 130]];
     function vpdBand(lightOn) {
-        const v = cfg.vpd, T = [[40, 80, 30, 60], [80, 120, 60, 100], [100, 140, 80, 120], [120, 160, 100, 140]];
+        const v = cfg.vpd, T = VPD_PHASES;
         const p = v.phase < 4 ? T[v.phase] : [v.day_min, v.day_max, v.night_min, v.night_max];
         return lightOn ? [p[0] / 100, p[1] / 100] : [p[2] / 100, p[3] / 100];
     }
@@ -190,25 +192,27 @@
     }
     // EC-Messungen (EC-Handmessgerät): täglich Nährlösung + Rücklauf, gelegentlich Roh-/VE-Wasser
     function ecCsv() {
-        const rows = ['Datum,Zeit,Kategorie,EC25_uS,EC25_mS,Temp_C,EC_roh_uS,Hinweis'];
+        if (ecEdited) return ecEdited;
+        const rows = ['Datum,Zeit,Kategorie,EC25_uS,EC25_mS,Temp_C,EC_roh_uS,Hinweis,pH,Notiz'];
         const t0 = new Date(); t0.setHours(0, 0, 0, 0);
         for (let k = LOG_DAYS - 1; k >= 0; k--) {
             const day = new Date(t0.getTime() - k * 86400000), dn = dayName(day);
-            const add = (hh, mm, kat, ec) => {
+            const add = (hh, mm, kat, ec, ph, notiz) => {
                 if (day.getTime() + (hh * 60 + mm) * 60000 > Date.now()) return;
                 const temp = r1(19.5 + 1.5 * hash(day.getTime() + hh));
                 rows.push(dn + ',' + pad(hh) + ':' + pad(mm) + ':00,' + kat + ',' + ec + ',' + (ec / 1000).toFixed(2) + ',' +
-                          temp + ',' + Math.round(ec * (1 + 0.027 * (temp - 25))) + ',');
+                          temp + ',' + Math.round(ec * (1 + 0.027 * (temp - 25))) + ',,' + (ph ? ph.toFixed(2) : '') + ',' + (notiz || ''));
             };
             const n = Math.round(1350 + 120 * Math.sin(k / 2) + 40 * hash(k));
-            add(9, 12, 'Naehrloesung', n);
-            add(9, 15, 'Ruecklauf', Math.round(n * (1.08 + 0.05 * hash(k + 7))));
-            if (k % 4 === 0) add(9, 20, 'Rohwasser', Math.round(480 + 30 * hash(k + 3)));
+            add(9, 12, 'Naehrloesung', n, 5.8 + 0.15 * hash(k + 11), k % 6 === 3 ? 'frisch angesetzt' : '');
+            add(9, 15, 'Ruecklauf', Math.round(n * (1.08 + 0.05 * hash(k + 7))), 6.1 + 0.2 * hash(k + 13));
+            if (k % 4 === 0) add(9, 20, 'Rohwasser', Math.round(480 + 30 * hash(k + 3)), 7.6 + 0.1 * hash(k + 17));
             if (k % 7 === 2) add(9, 22, 'VE-Wasser', Math.round(8 + 6 * hash(k + 5)));
             if (k % 5 === 1) add(9, 25, 'Cal-Mag', Math.round(420 + 40 * hash(k + 9)));
         }
         return rows.join('\n') + '\n';
     }
+    let ecEdited = null;   // Demo: per Notiz/Upload geaenderte EC-Messungen.csv (nur bis zum Neuladen)
     function csvFor(name) {
         if (/Ruecklauf\.csv$/.test(name)) return ruecklaufCsv();
         if (/EC-Messungen\.csv$/.test(name)) return ecCsv();
@@ -328,7 +332,7 @@
             let reasons = s.vpdLeaf < lo ? 0x04 : s.vpdLeaf > hi ? 0x08 : 0x02;
             if (s.tentT > v.temp_max - 1) reasons |= 0x10;
             return Object.assign({}, v, {
-                phases: [[40, 80, 30, 60], [80, 120, 60, 100], [100, 140, 80, 120], [120, 160, 100, 140], [v.day_min, v.day_max, v.night_min, v.night_max]],
+                phases: [...VPD_PHASES, [v.day_min, v.day_max, v.night_min, v.night_max]],
                 valid: true, light_on: s.lightOn, reasons, humid_want: s.humidOn, humid_demand: s.humidOn, fan_pct: s.fanPct,
                 humid_dev: cfg.humid.enabled, fan_dev: true, vpd_air: s.vpdAir, vpd_leaf: s.vpdLeaf, soll_min: lo, soll_max: hi,
                 ah_tent: r1(absHum(s.tentT, s.tentH)), ah_room: r1(absHum(s.roomT, s.roomH)),
@@ -344,7 +348,8 @@
             rpm: cfg.lueftmodul.percent.map((p, i) => Math.round(p * 40 + [70, -60, 70, -150][i])) }),
         '/api/notify': () => Object.assign({}, cfg.notify, { ms2_online: true }),
         '/api/fan': s => Object.assign({}, cfg.fan, { vpd: cfg.vpd.enabled && cfg.vpd.use_fan, room_ok: true, room_temp: s.roomT,
-            online: true, percent: s.fanPct, rpm: s.fanRpm, target: s.fanPct, pulsed: false }),
+            online: true, percent: s.fanPct, rpm: s.fanRpm, target: s.fanPct, pulsed: false,
+            vpd_leaf: s.vpdLeaf, soll_min: s.band[0], soll_max: s.band[1] }),
         '/api/output': () => Object.assign({}, cfg.output, { analog_online: true, analog_ch1_raw: 1228, analog_ch2_raw: 0, gp8403_online: false }),
         '/api/wifi': () => ({ ssid: cfg.wifi.ssid, has_password: true, ap_active: false, connected: true, ip: '192.0.2.10',
             ap_ssid: 'Aeroponik-Setup', ap_ip: '192.168.4.1' }),
@@ -420,6 +425,10 @@
             if (path === '/api/logs/download') {
                 const txt = csvFor(url.searchParams.get('file') || '');
                 return txt ? respond(txt) : respond('not found', 404);
+            }
+            if (method === 'POST' && path === '/api/logs/upload-ec' && init && init.body instanceof FormData) {
+                const f = init.body.get('file');
+                return (f ? f.text() : Promise.resolve('')).then(t => { if (t) ecEdited = t; return respond({ ok: !!t }); });
             }
             if (method === 'POST') return respond(post(path, init && init.body));
             const s = sim(Date.now());

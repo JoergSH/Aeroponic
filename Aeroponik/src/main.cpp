@@ -386,6 +386,8 @@ struct EcMessung {
     uint16_t ec25;      // uS/cm, auf 25 °C kompensiert
     float    temp;      // °C
     bool     tempOk;
+    bool     phOk;      // nur EC/pH-Meter (Paket mit EC_MEAS_LEN_PH Bytes, Flag EC_PHFLAG_OK)
+    float    ph;
 };
 static EcMessung ecMessung[EC_KAT_ANZAHL];             // Index = EC_KAT_* - 1
 static_assert(EC_LOG_KATS == EC_KAT_ANZAHL, "storage.h EC_LOG_KATS an EC_KAT_ANZAHL anpassen");
@@ -468,14 +470,19 @@ void onEspNowSensor(uint8_t node_id, uint8_t /*node_type*/, const uint8_t* paylo
         m.temp    = (int16_t)((payload[4] << 8) | payload[5]) / 100.0f;
         m.tempOk  = payload[6] & EC_FLAG_TEMP_OK;
         m.pending = true;
+        m.phOk    = len >= EC_MEAS_LEN_PH && (payload[12] & EC_PHFLAG_OK);
+        m.ph      = m.phOk ? ((payload[10] << 8) | payload[11]) / 100.0f : 0.0f;
+        bool phCal = len >= EC_MEAS_LEN_PH && (payload[12] & EC_PHFLAG_CAL);
         uint16_t ecRaw = (uint16_t)((payload[7] << 8) | payload[8]);
-        dbgPrintf("[EC] %s: EC25 %u uS/cm (roh %u), %.2f C%s%s (Node %u)\n", ecKatName(kat), m.ec25, ecRaw,
+        char phTxt[24] = "";
+        if (m.phOk) snprintf(phTxt, sizeof(phTxt), ", pH %.2f%s", m.ph, phCal ? "" : " (unkalibriert)");
+        dbgPrintf("[EC] %s: EC25 %u uS/cm (roh %u), %.2f C%s%s%s (Node %u)\n", ecKatName(kat), m.ec25, ecRaw,
                   m.temp, m.tempOk ? "" : " OHNE Temperaturfuehler", (payload[6] & EC_FLAG_OVERRANGE) ? " UEBER MESSBEREICH" : "",
-                  node_id);
+                  phTxt, node_id);
         // Zusaetzlich in die eigene Datei EC-Messungen.csv (tagesuebergreifend, fuer die Auswertung)
         if (rtcOK && storage_is_ok())
             storage_log_ec(rtc.now().unixtime(), ecKatName(kat), m.ec25, m.tempOk, m.temp, ecRaw,
-                           payload[6] & EC_FLAG_OVERRANGE);
+                           payload[6] & EC_FLAG_OVERRANGE, m.phOk ? m.ph : -1.0f, phCal);
         else
             dbgPrintln("[EC] Nicht in EC-Messungen.csv geschrieben (RTC oder SD fehlt)");
     }
@@ -2791,6 +2798,11 @@ void handleApiFanGet() {
     doc["temp_mode"]       = fanConfig.temp_mode;
     doc["temp_cap_diff"]   = serialized(String(fanTempCapDiffC(), 1));
     doc["vpd"]             = vpdConfig.enabled && vpdConfig.use_fan;      // Modus ruht dann
+    if (vpdConfig.enabled && vpdConfig.use_fan && vpdState.valid) {        // Startseite: Ist/Ziel (Blatt-VPD)
+        doc["vpd_leaf"] = serialized(String(vpdState.vpdLeaf, 2));
+        doc["soll_min"] = serialized(String(vpdState.sollMin, 2));
+        doc["soll_max"] = serialized(String(vpdState.sollMax, 2));
+    }
     doc["room_ok"]         = aht21Ok;
     if (aht21Ok) doc["room_temp"] = serialized(String(aht21Temp, 1));
 
@@ -3965,6 +3977,8 @@ void loop() {
         e.ecUs[k]     = ecMessung[k].ec25;
         e.ecTempOk[k] = ecMessung[k].tempOk;
         e.ecTemp[k]   = ecMessung[k].temp;
+        e.ecPhOk[k]   = ecMessung[k].phOk;
+        e.ecPh[k]     = ecMessung[k].ph;
         ecMessung[k].pending = false;   // jede Messung nur in einer Zeile
       }
       storage_log(rtc.now().unixtime(), e);

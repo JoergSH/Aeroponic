@@ -987,8 +987,8 @@ R"rawliteral(
             <div id="ecCards" class="ch-cards"></div>
             <div style="overflow-x:auto;margin-top:10px;"><table id="ecTable" class="ch-days"></table></div>
             <div class="ch-hint">
-                <span class="de">Werte vom EC-Meter (LOG 2 s halten, dann Kategorie wählen), auf 25 °C kompensiert. Die Datei EC-Messungen.csv auf der SD-Karte sammelt alle Messungen tagesübergreifend; zusätzlich stehen sie in den Tageslogs (Spalten EC_…). Roter Ring = über Messbereich, hohler Punkt = ohne Temperaturfühler gemessen.</span>
-                <span class="en">Values from the EC meter (hold LOG for 2 s, then pick a category), compensated to 25 °C. The file EC-Messungen.csv on the SD card collects all measurements across days; they are also in the daily logs (EC_… columns). Red ring = over range, hollow dot = measured without temperature probe.</span>
+                <span class="de">Werte vom EC-Meter (LOG 2 s halten, dann Kategorie wählen), auf 25 °C kompensiert. Die Datei EC-Messungen.csv auf der SD-Karte sammelt alle Messungen tagesübergreifend; zusätzlich stehen sie in den Tageslogs (Spalten EC_…). Roter Ring = über Messbereich, hohler Punkt = ohne Temperaturfühler gemessen. ✎ in der Tabelle: Notiz zur Messung (Spalte Notiz in der CSV).</span>
+                <span class="en">Values from the EC meter (hold LOG for 2 s, then pick a category), compensated to 25 °C. The file EC-Messungen.csv on the SD card collects all measurements across days; they are also in the daily logs (EC_… columns). Red ring = over range, hollow dot = measured without temperature probe. ✎ in the table: note for the measurement (column Notiz in the CSV).</span>
             </div>
 
             <script>
@@ -1014,7 +1014,8 @@ R"rawliteral(
                 function parse(txt) {
                     const lines = txt.split(/\r?\n/), h = (lines[0] || '').split(',');
                     const di = h.indexOf('Datum'), zi = h.indexOf('Zeit'), ki = h.indexOf('Kategorie'),
-                          ei = h.indexOf('EC25_uS'), ti = h.indexOf('Temp_C'), hi = h.indexOf('Hinweis');
+                          ei = h.indexOf('EC25_uS'), ti = h.indexOf('Temp_C'), hi = h.indexOf('Hinweis'), pi = h.indexOf('pH'),
+                          ni = h.indexOf('Notiz');
                     if (di < 0 || ki < 0 || ei < 0) return [];
                     const out = [];
                     for (let i = 1; i < lines.length; i++) {
@@ -1023,9 +1024,11 @@ R"rawliteral(
                         if (d.length < 3 || !d[0]) continue;
                         const k = KAT.findIndex(x => x.key === c[ki]); if (k < 0) continue;
                         const ec = parseFloat(c[ei]); if (!isFinite(ec)) continue;
-                        const tp = parseFloat(c[ti]), note = hi >= 0 ? (c[hi] || '') : '';
+                        const tp = parseFloat(c[ti]), note = hi >= 0 ? (c[hi] || '') : '', ph = pi >= 0 ? parseFloat(c[pi]) : NaN;
                         out.push({ t: new Date(d[0], d[1] - 1, d[2], z[0] || 0, z[1] || 0, z[2] || 0).getTime(), k, ec,
-                                   temp: isFinite(tp) ? tp : NaN, over: /Messbereich/.test(note), noTemp: /Temperatur/.test(note) });
+                                   temp: isFinite(tp) ? tp : NaN, over: /Messbereich/.test(note), noTemp: /Temperatur/.test(note),
+                                   ph: isFinite(ph) ? ph : NaN, phUncal: /pH unkal/.test(note),
+                                   notiz: ni >= 0 ? (c[ni] || '') : '', raw: [c[di], c[zi], c[ki]] });
                     }
                     return out.sort((a, b) => a.t - b.t);
                 }
@@ -1089,6 +1092,45 @@ R"rawliteral(
                         await load();
                     } catch (e) {
                         $('ecStatus').textContent = L('Upload fehlgeschlagen: ', 'Upload failed: ') + e;
+                    }
+                }
+
+                // Notiz zu einer Messung: Datei frisch holen, nur die Zelle "Notiz" dieser Zeile aendern
+                // (Spalte ggf. anlegen) und ueber denselben Weg wie "CSV hochladen" zurueckschreiben.
+                const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+                async function editNote(r) {
+                    const n = prompt(L('Notiz zur Messung ', 'Note for measurement ') + fDate(r.t) + ' ' + fTime(r.t) + ' (' +
+                                     L(KAT[r.k].de, KAT[r.k].en) + '):', r.notiz);
+                    if (n === null) return;
+                    const notiz = n.replace(/[\r\n]+/g, ' ').replace(/,/g, ';').replace(/"/g, "'").trim();
+                    if (notiz === r.notiz) return;
+                    $('ecStatus').textContent = L('Speichere Notiz …', 'Saving note …');
+                    try {
+                        const resp = await fetch('/api/logs/download?file=' + encodeURIComponent(FILE));
+                        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                        const lines = (await resp.text()).replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l !== '');
+                        const h = (lines[0] || '').split(',');
+                        let ni = h.indexOf('Notiz');
+                        if (ni < 0) { h.push('Notiz'); ni = h.length - 1; lines[0] = h.join(','); }
+                        const di = h.indexOf('Datum'), zi = h.indexOf('Zeit'), ki = h.indexOf('Kategorie');
+                        let hit = -1;
+                        for (let i = 1; i < lines.length; i++) {
+                            const c = lines[i].split(',');
+                            if (c[di] === r.raw[0] && c[zi] === r.raw[1] && c[ki] === r.raw[2]) hit = i;
+                        }
+                        if (hit < 0) throw new Error(L('Messung nicht mehr in der Datei', 'measurement no longer in the file'));
+                        const c = lines[hit].split(',');
+                        while (c.length <= ni) c.push('');
+                        c[ni] = notiz;
+                        lines[hit] = c.join(',');
+                        const fd = new FormData();
+                        fd.append('file', new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }), FILE);
+                        const up = await fetch('/api/logs/upload-ec', { method: 'POST', body: fd });
+                        const d = await up.json().catch(() => ({}));
+                        if (!up.ok || !d.ok) throw new Error(d.error || up.status);
+                        await load();
+                    } catch (e) {
+                        $('ecStatus').textContent = L('Notiz nicht gespeichert: ', 'Note not saved: ') + (e.message || e);
                     }
                 }
 
@@ -1170,8 +1212,10 @@ R"rawliteral(
 
                 function hoverText(r) {
                     return fDate(r.t) + ' ' + fTime(r.t) + ' · ' + L(KAT[r.k].de, KAT[r.k].en) + ' · ' + fMs(r.ec) + ' mS/cm' +
+                           (isFinite(r.ph) ? ' · pH ' + r.ph.toFixed(2) : '') +
                            (isFinite(r.temp) ? ' · ' + r.temp.toFixed(1) + ' °C' : '') +
-                           (r.over ? L(' · über Messbereich', ' · over range') : '') + (r.noTemp ? L(' · ohne Temperaturfühler', ' · no temperature probe') : '');
+                           (r.over ? L(' · über Messbereich', ' · over range') : '') + (r.noTemp ? L(' · ohne Temperaturfühler', ' · no temperature probe') : '') +
+                           (r.notiz ? ' · ' + r.notiz : '');
                 }
 
                 function renderCards() {
@@ -1197,7 +1241,8 @@ R"rawliteral(
                             }
                         }
                         return '<div class="ch-card" style="border-left-color:' + kat.color + ';">' + head +
-                               '<div class="ch-c-main">' + fMs(r.ec) + ' <small>mS/cm</small></div>' +
+                               '<div class="ch-c-main">' + fMs(r.ec) + ' <small>mS/cm</small>' +
+                               (isFinite(r.ph) ? ' &nbsp;' + r.ph.toFixed(2) + ' <small>pH</small>' : '') + '</div>' +
                                '<div class="ch-c-sub">' + sub + (r.over ? ' · <b style="color:#e74c3c;">' + L('über Messbereich', 'over range') + '</b>' : '') + '</div>' +
                                (delta ? '<div class="ch-c-sub">' + delta + '</div>' : '') + extra + '</div>';
                     }).join('');
@@ -1205,14 +1250,21 @@ R"rawliteral(
 
                 function renderTable(rows) {
                     const last = rows.slice(-50).reverse();
+                    E.tableRows = last;
                     if (!last.length) { $('ecTable').innerHTML = ''; return; }
                     $('ecTable').innerHTML = '<tr><th>' + L('Datum', 'Date') + '</th><th>' + L('Zeit', 'Time') + '</th><th style="text-align:left;">' +
-                        L('Kategorie', 'Category') + '</th><th>mS/cm</th><th>µS/cm</th><th>°C</th><th style="text-align:left;">' + L('Hinweis', 'Note') + '</th></tr>' +
-                        last.map(r => '<tr><td>' + fDate(r.t) + '</td><td>' + fTime(r.t) + '</td><td style="text-align:left;"><span class="ch-sw" style="background:' +
+                        L('Kategorie', 'Category') + '</th><th>mS/cm</th><th>µS/cm</th><th>pH</th><th>°C</th><th style="text-align:left;">' + L('Hinweis', 'Remark') +
+                        '</th><th style="text-align:left;">' + L('Notiz', 'Note') + '</th></tr>' +
+                        last.map((r, i) => '<tr><td>' + fDate(r.t) + '</td><td>' + fTime(r.t) + '</td><td style="text-align:left;"><span class="ch-sw" style="background:' +
                             KAT[r.k].color + ';"></span>' + L(KAT[r.k].de, KAT[r.k].en) + '</td><td><b>' + fMs(r.ec) + '</b></td><td>' + Math.round(r.ec) +
+                            '</td><td>' + (isFinite(r.ph) ? r.ph.toFixed(2) : '–') +
                             '</td><td>' + (isFinite(r.temp) ? r.temp.toFixed(1) : '–') + '</td><td style="text-align:left;">' +
-                            (r.over ? L('über Messbereich', 'over range') : r.noTemp ? L('ohne Temperaturfühler', 'no temperature probe') : '') + '</td></tr>').join('') +
-                        (rows.length > 50 ? '<tr><td colspan="7" style="text-align:left;color:#999;">' + L('… ältere Messungen in der CSV-Datei', '… older measurements in the CSV file') + '</td></tr>' : '');
+                            [r.over ? L('über Messbereich', 'over range') : r.noTemp ? L('ohne Temperaturfühler', 'no temperature probe') : '',
+                             r.phUncal ? L('pH unkalibriert', 'pH uncalibrated') : ''].filter(x => x).join(' · ') +
+                            '</td><td style="text-align:left;white-space:normal;min-width:140px;">' + esc(r.notiz) +
+                            ' <button class="ch-btn ec-note-btn" data-i="' + i + '" style="padding:1px 6px;" title="' +
+                            L('Notiz bearbeiten', 'Edit note') + '">✎</button></td></tr>').join('') +
+                        (rows.length > 50 ? '<tr><td colspan="9" style="text-align:left;color:#999;">' + L('… ältere Messungen in der CSV-Datei', '… older measurements in the CSV file') + '</td></tr>' : '');
                 }
 
                 function wire() {
@@ -1224,6 +1276,10 @@ R"rawliteral(
                         if (f) upload(f);
                     });
                     $('ecRange').addEventListener('change', () => { if (E.loaded) render(); });
+                    $('ecTable').addEventListener('click', ev => {
+                        const b = ev.target.closest('.ec-note-btn');
+                        if (b && E.tableRows && E.tableRows[+b.dataset.i]) editNote(E.tableRows[+b.dataset.i]);
+                    });
                     const cv = $('ecCanvas');
                     cv.addEventListener('mousemove', ev => {
                         const b = cv.getBoundingClientRect(), mx = ev.clientX - b.left, my = ev.clientY - b.top;

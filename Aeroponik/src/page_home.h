@@ -101,6 +101,10 @@ R"rawliteral(
                             <div class="sensor-box" style="padding:8px;"><div class="sensor-value" style="font-size:1.4em;" id="fanPercent">--</div><div class="sensor-unit">% <span class="de">Leistung</span><span class="en">Power</span></div></div>
                             <div class="sensor-box" style="padding:8px;" id="fanRpmBox"><div class="sensor-value" style="font-size:1.4em;" id="fanRpm">--</div><div class="sensor-unit">RPM</div></div>
                         </div>
+                        <div id="fanVpdRow" class="status-pair" style="display:none;grid-template-columns:1fr 1fr;gap:8px;font-size:0.95em;margin-top:8px;">
+                            <div class="sensor-box" style="padding:8px;"><div class="sensor-value" style="font-size:1.4em;" id="fanVpdIst">--</div><div class="sensor-unit">kPa <span class="de">VPD Blatt (Ist)</span><span class="en">leaf VPD (actual)</span></div></div>
+                            <div class="sensor-box" style="padding:8px;"><div class="sensor-value" style="font-size:1.4em;" id="fanVpdSoll">--</div><div class="sensor-unit">kPa <span class="de">Ziel</span><span class="en">target</span></div></div>
+                        </div>
                         <div id="fanManualSliderRow" style="display:none;margin-top:12px;">
                             <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.85em;color:#6c757d;margin-bottom:4px;">
                                 <span class="de">Manuelle Leistung</span><span class="en">Manual power</span>
