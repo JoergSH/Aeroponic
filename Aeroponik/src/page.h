@@ -560,6 +560,58 @@ const char* htmlPage = R"rawliteral(
         html[data-theme="dark"] [style*="solid rgb(195, 230, 203)" i],
         html[data-theme="dark"] [style*="solid #f5c6cb" i],
         html[data-theme="dark"] [style*="solid rgb(245, 198, 203)" i] { border-color: #3a4049 !important; }
+        /* ===== Pink Mode (Spass-Stufe am Hell/Dunkel-Knopf) ===== */
+        html[data-theme="pink"] body { background: linear-gradient(135deg, #ffe3f1 0%, #fff0f7 50%, #f3e3ff 100%) fixed; color: #4a2340; }
+        html[data-theme="pink"] .container { background-color: #fffafd; box-shadow: 0 4px 14px rgba(232, 67, 147, 0.25); }
+        html[data-theme="pink"] h1 { color: #c2185b; }
+        html[data-theme="pink"] h1::after { content: " 💖"; }
+        html[data-theme="pink"] h3 { color: #ad1457; border-bottom-color: #f06292; }
+        html[data-theme="pink"] .sensor-box { background-color: #ffe4f0; }
+        html[data-theme="pink"] .sensor-box.main { background-color: #ffd1e6; border-color: #e84393; }
+        html[data-theme="pink"] .sensor-value { color: #6a1b4d; }
+        html[data-theme="pink"] .sensor-value.main { color: #e84393; }
+        html[data-theme="pink"] .sensor-unit, html[data-theme="pink"] .status-label { color: #a0587f; }
+        html[data-theme="pink"] .control-section,
+        html[data-theme="pink"] .status-box-info,
+        html[data-theme="pink"] .system-info { background-color: #fff0f6; border-left-color: #e84393; }
+        html[data-theme="pink"] .tab { background-color: #ffe9f3; }
+        html[data-theme="pink"] .tab.active { background-color: #fffafd; border-bottom-color: #e84393; color: #c2185b; }
+        html[data-theme="pink"] .tabs { border-bottom-color: #f8bbd9; }
+        html[data-theme="pink"] .button-on, html[data-theme="pink"] .lang-btn.active { background-color: #e84393; }
+        html[data-theme="pink"] .progress-fill { background: linear-gradient(90deg, #f06292, #ba68c8); }
+        html[data-theme="pink"] .lang-toggle, html[data-theme="pink"] .theme-btn { background: #ffe9f3; border-color: #f8bbd9; }
+        html[data-theme="pink"] .ch-card, html[data-theme="pink"] .ch-tgroup { background: #fff0f6; }
+        html[data-theme="pink"] .ch-card { border-left-color: #e84393; }
+        html[data-theme="pink"] [style*="background:#f8f9fa" i],
+        html[data-theme="pink"] [style*="background: #f8f9fa" i],
+        html[data-theme="pink"] [style*="background-color:#f8f9fa" i],
+        html[data-theme="pink"] [style*="background-color: #f8f9fa" i],
+        html[data-theme="pink"] [style*="background:rgb(248, 249, 250)" i],
+        html[data-theme="pink"] [style*="background: rgb(248, 249, 250)" i],
+        html[data-theme="pink"] [style*="background-color:rgb(248, 249, 250)" i],
+        html[data-theme="pink"] [style*="background-color: rgb(248, 249, 250)" i] { background: #fff0f6 !important; }
+        html[data-theme="pink"] .ch-days tr[data-day]:hover td { background: #ffe4f0; }
+        html[data-theme="pink"] input[type=checkbox], html[data-theme="pink"] input[type=range] { accent-color: #e84393; }
+        html[data-theme="pink"] [style*="background:#27ae60" i],
+        html[data-theme="pink"] [style*="background: #27ae60" i],
+        html[data-theme="pink"] [style*="background-color:#27ae60" i],
+        html[data-theme="pink"] [style*="background-color: #27ae60" i],
+        html[data-theme="pink"] [style*="background:rgb(39, 174, 96)" i],
+        html[data-theme="pink"] [style*="background: rgb(39, 174, 96)" i],
+        html[data-theme="pink"] [style*="background-color:rgb(39, 174, 96)" i],
+        html[data-theme="pink"] [style*="background-color: rgb(39, 174, 96)" i] { background: #e84393 !important; }
+        html[data-theme="pink"] [style^="color:#27ae60" i],
+        html[data-theme="pink"] [style^="color: #27ae60" i],
+        html[data-theme="pink"] [style*=";color:#27ae60" i],
+        html[data-theme="pink"] [style*=";color: #27ae60" i],
+        html[data-theme="pink"] [style*="; color:#27ae60" i],
+        html[data-theme="pink"] [style*="; color: #27ae60" i],
+        html[data-theme="pink"] [style^="color:rgb(39, 174, 96)" i],
+        html[data-theme="pink"] [style^="color: rgb(39, 174, 96)" i],
+        html[data-theme="pink"] [style*=";color:rgb(39, 174, 96)" i],
+        html[data-theme="pink"] [style*=";color: rgb(39, 174, 96)" i],
+        html[data-theme="pink"] [style*="; color:rgb(39, 174, 96)" i],
+        html[data-theme="pink"] [style*="; color: rgb(39, 174, 96)" i] { color: #e84393 !important; }
     </style>
     <script>document.documentElement.setAttribute('data-lang', localStorage.getItem('aeroponik-ui-lang') || 'de');</script>
     <script>
@@ -567,7 +619,7 @@ const char* htmlPage = R"rawliteral(
         (function () {
             let th = null;
             try { th = localStorage.getItem('aeroponik-ui-theme'); } catch (e) {}
-            if (th !== 'dark' && th !== 'light')
+            if (th !== 'dark' && th !== 'light' && th !== 'pink')
                 th = (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
             document.documentElement.setAttribute('data-theme', th);
             // Diagramme (Canvas) zeichnen ihre Gitter-/Beschriftungsfarben fest ein -- im Dark Mode
@@ -602,7 +654,7 @@ const char* htmlPage = R"rawliteral(
                 </div>
                 <div id="netzRow" style="font-size:1em;white-space:nowrap;padding:3px 10px;border-radius:12px;background:#d4edda;color:#155724;">⚡ <span id="netzText"><span class="de">Netz OK</span><span class="en">Mains OK</span></span></div>
                 <div style="font-size:1.1em;color:#555;white-space:nowrap;">🕐 <span id="datetime">--</span></div>
-                <button class="theme-btn" id="themeBtn" onclick="toggleTheme()" title="Hell / Dunkel – Light / Dark">🌙</button>
+                <button class="theme-btn" id="themeBtn" onclick="toggleTheme()" title="Hell / Dunkel / Pink – Light / Dark / Pink">🌙</button>
                 <div class="lang-toggle">
                     <button class="lang-btn" data-lang-btn="de" onclick="setLang('de')">DE</button>
                     <button class="lang-btn" data-lang-btn="en" onclick="setLang('en')">EN</button>

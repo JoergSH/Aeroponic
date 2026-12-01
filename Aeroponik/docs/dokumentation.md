@@ -74,7 +74,7 @@ Die RS485-Geräte sind fest verdrahtet und werden zyklisch abgefragt — siehe [
 
 LAN (W5500 via SPI2) und WiFi laufen gleichzeitig. Das Webinterface auf Port 80 ist auf beiden Interfaces ohne Codeänderungen erreichbar.
 
-Oben rechts im Webinterface lässt sich die Sprache (DE/EN) und seit FW 1.27.1 **Hell/Dunkel** (🌙/☀️) umschalten. Beides wird im jeweiligen Browser gespeichert; ohne gespeicherte Wahl folgt das Farbschema der Systemeinstellung des Geräts.
+Oben rechts im Webinterface lässt sich die Sprache (DE/EN) und seit FW 1.27.1 das Farbschema umschalten: **Hell → Dunkel → Pink** (seit 1.27.2, der Knopf zeigt jeweils das nächste: 🌙/🌸/☀️). Beides wird im jeweiligen Browser gespeichert; ohne gespeicherte Wahl folgt das Farbschema der Systemeinstellung des Geräts.
 
 ### ESP-NOW-Protokoll
 
@@ -951,7 +951,7 @@ The RS485 devices are hard-wired and polled cyclically — see [RS485 Bus](#rs48
 
 LAN (W5500 via SPI2) and WiFi run simultaneously. The web interface on port 80 is reachable on both interfaces with no code changes.
 
-Top right in the web interface you can switch the language (DE/EN) and, since FW 1.27.1, **light/dark** (🌙/☀️). Both are stored in the respective browser; without a stored choice the colour scheme follows the device's system setting.
+Top right in the web interface you can switch the language (DE/EN) and, since FW 1.27.1, the colour scheme: **light → dark → pink** (pink since 1.27.2; the button shows the next one: 🌙/🌸/☀️). Both are stored in the respective browser; without a stored choice the colour scheme follows the device's system setting.
 
 ### ESP-NOW Protocol
 

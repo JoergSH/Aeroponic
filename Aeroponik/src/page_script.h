@@ -243,13 +243,16 @@ R"rawliteral(
                 o.textContent = (currentLang === 'en' ? o.dataset.en : o.dataset.de) || o.textContent;
             });
         }
-        // Dark Mode umschalten (Startwert setzt das Skript im <head>, siehe page.h)
+        // Farbschema umschalten: Hell -> Dunkel -> Pink -> Hell (Startwert setzt das Skript im <head>,
+        // siehe page.h). Der Knopf zeigt jeweils das naechste Schema.
+        const THEME_NEXT = { light: 'dark', dark: 'pink', pink: 'light' };
+        const THEME_ICON = { light: '🌙', dark: '🌸', pink: '☀️' };
         function applyThemeButton() {
             const b = document.getElementById('themeBtn');
-            if (b) b.textContent = document.documentElement.getAttribute('data-theme') === 'dark' ? '☀️' : '🌙';
+            if (b) b.textContent = THEME_ICON[document.documentElement.getAttribute('data-theme')] || '🌙';
         }
         function toggleTheme() {
-            const th = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+            const th = THEME_NEXT[document.documentElement.getAttribute('data-theme')] || 'dark';
             document.documentElement.setAttribute('data-theme', th);
             try { localStorage.setItem('aeroponik-ui-theme', th); } catch (e) {}
             applyThemeButton();
