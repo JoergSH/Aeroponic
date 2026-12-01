@@ -561,27 +561,100 @@ const char* htmlPage = R"rawliteral(
         html[data-theme="dark"] [style*="solid #f5c6cb" i],
         html[data-theme="dark"] [style*="solid rgb(245, 198, 203)" i] { border-color: #3a4049 !important; }
         /* ===== Pink Mode (Spass-Stufe am Hell/Dunkel-Knopf) ===== */
-        html[data-theme="pink"] body { background: linear-gradient(135deg, #ffe3f1 0%, #fff0f7 50%, #f3e3ff 100%) fixed; color: #4a2340; }
-        html[data-theme="pink"] .container { background-color: #fffafd; box-shadow: 0 4px 14px rgba(232, 67, 147, 0.25); }
-        html[data-theme="pink"] h1 { color: #c2185b; }
+        html[data-theme="pink"] body { background: linear-gradient(135deg, #ff3ea5 0%, #ff1493 45%, #c71585 100%) fixed; color: #3d0026; }
+        html[data-theme="pink"] .container { background-color: #ffc2e2; box-shadow: 0 4px 14px rgba(120, 0, 60, 0.55); }
+        html[data-theme="pink"] h1 { color: #d4006f; }
         html[data-theme="pink"] h1::after { content: " 💖"; }
-        html[data-theme="pink"] h3 { color: #ad1457; border-bottom-color: #f06292; }
-        html[data-theme="pink"] .sensor-box { background-color: #ffe4f0; }
-        html[data-theme="pink"] .sensor-box.main { background-color: #ffd1e6; border-color: #e84393; }
-        html[data-theme="pink"] .sensor-value { color: #6a1b4d; }
-        html[data-theme="pink"] .sensor-value.main { color: #e84393; }
-        html[data-theme="pink"] .sensor-unit, html[data-theme="pink"] .status-label { color: #a0587f; }
+        html[data-theme="pink"] h3 { color: #b0005c; border-bottom-color: #ff1493; }
+        html[data-theme="pink"] .sensor-box { background-color: #ff9fd2; }
+        html[data-theme="pink"] .sensor-box.main { background-color: #ff8ac8; border-color: #ff1493; }
+        html[data-theme="pink"] .sensor-value { color: #4a0030; }
+        html[data-theme="pink"] .sensor-value.main { color: #ff1493; }
+        html[data-theme="pink"] .sensor-unit, html[data-theme="pink"] .status-label { color: #8a1e5c; }
         html[data-theme="pink"] .control-section,
         html[data-theme="pink"] .status-box-info,
-        html[data-theme="pink"] .system-info { background-color: #fff0f6; border-left-color: #e84393; }
-        html[data-theme="pink"] .tab { background-color: #ffe9f3; }
-        html[data-theme="pink"] .tab.active { background-color: #fffafd; border-bottom-color: #e84393; color: #c2185b; }
-        html[data-theme="pink"] .tabs { border-bottom-color: #f8bbd9; }
-        html[data-theme="pink"] .button-on, html[data-theme="pink"] .lang-btn.active { background-color: #e84393; }
-        html[data-theme="pink"] .progress-fill { background: linear-gradient(90deg, #f06292, #ba68c8); }
-        html[data-theme="pink"] .lang-toggle, html[data-theme="pink"] .theme-btn { background: #ffe9f3; border-color: #f8bbd9; }
-        html[data-theme="pink"] .ch-card, html[data-theme="pink"] .ch-tgroup { background: #fff0f6; }
-        html[data-theme="pink"] .ch-card { border-left-color: #e84393; }
+        html[data-theme="pink"] .system-info { background-color: #ffb0da; border-left-color: #ff1493; }
+        html[data-theme="pink"] .tab { background-color: #ff9fd2; }
+        html[data-theme="pink"] .tab.active { background-color: #ffc2e2; border-bottom-color: #ff1493; color: #d4006f; }
+        html[data-theme="pink"] .tabs { border-bottom-color: #ff1493; }
+        html[data-theme="pink"] .button-on, html[data-theme="pink"] .lang-btn.active { background-color: #ff1493; }
+        html[data-theme="pink"] .progress-fill { background: linear-gradient(90deg, #ff1493, #c400c4); }
+        html[data-theme="pink"] .lang-toggle, html[data-theme="pink"] .theme-btn { background: #ff9fd2; border-color: #ff1493; }
+        html[data-theme="pink"] .ch-card, html[data-theme="pink"] .ch-tgroup { background: #ffb0da; }
+        html[data-theme="pink"] .ch-card { border-left-color: #ff1493; }
+        html[data-theme="pink"] [style^="color:#888" i],
+        html[data-theme="pink"] [style^="color: #888" i],
+        html[data-theme="pink"] [style*=";color:#888" i],
+        html[data-theme="pink"] [style*=";color: #888" i],
+        html[data-theme="pink"] [style*="; color:#888" i],
+        html[data-theme="pink"] [style*="; color: #888" i],
+        html[data-theme="pink"] [style^="color:rgb(136, 136, 136)" i],
+        html[data-theme="pink"] [style^="color: rgb(136, 136, 136)" i],
+        html[data-theme="pink"] [style*=";color:rgb(136, 136, 136)" i],
+        html[data-theme="pink"] [style*=";color: rgb(136, 136, 136)" i],
+        html[data-theme="pink"] [style*="; color:rgb(136, 136, 136)" i],
+        html[data-theme="pink"] [style*="; color: rgb(136, 136, 136)" i],
+        html[data-theme="pink"] [style^="color:#999" i],
+        html[data-theme="pink"] [style^="color: #999" i],
+        html[data-theme="pink"] [style*=";color:#999" i],
+        html[data-theme="pink"] [style*=";color: #999" i],
+        html[data-theme="pink"] [style*="; color:#999" i],
+        html[data-theme="pink"] [style*="; color: #999" i],
+        html[data-theme="pink"] [style^="color:rgb(153, 153, 153)" i],
+        html[data-theme="pink"] [style^="color: rgb(153, 153, 153)" i],
+        html[data-theme="pink"] [style*=";color:rgb(153, 153, 153)" i],
+        html[data-theme="pink"] [style*=";color: rgb(153, 153, 153)" i],
+        html[data-theme="pink"] [style*="; color:rgb(153, 153, 153)" i],
+        html[data-theme="pink"] [style*="; color: rgb(153, 153, 153)" i],
+        html[data-theme="pink"] [style^="color:#aaa" i],
+        html[data-theme="pink"] [style^="color: #aaa" i],
+        html[data-theme="pink"] [style*=";color:#aaa" i],
+        html[data-theme="pink"] [style*=";color: #aaa" i],
+        html[data-theme="pink"] [style*="; color:#aaa" i],
+        html[data-theme="pink"] [style*="; color: #aaa" i],
+        html[data-theme="pink"] [style^="color:rgb(170, 170, 170)" i],
+        html[data-theme="pink"] [style^="color: rgb(170, 170, 170)" i],
+        html[data-theme="pink"] [style*=";color:rgb(170, 170, 170)" i],
+        html[data-theme="pink"] [style*=";color: rgb(170, 170, 170)" i],
+        html[data-theme="pink"] [style*="; color:rgb(170, 170, 170)" i],
+        html[data-theme="pink"] [style*="; color: rgb(170, 170, 170)" i],
+        html[data-theme="pink"] [style^="color:#7f8c8d" i],
+        html[data-theme="pink"] [style^="color: #7f8c8d" i],
+        html[data-theme="pink"] [style*=";color:#7f8c8d" i],
+        html[data-theme="pink"] [style*=";color: #7f8c8d" i],
+        html[data-theme="pink"] [style*="; color:#7f8c8d" i],
+        html[data-theme="pink"] [style*="; color: #7f8c8d" i],
+        html[data-theme="pink"] [style^="color:rgb(127, 140, 141)" i],
+        html[data-theme="pink"] [style^="color: rgb(127, 140, 141)" i],
+        html[data-theme="pink"] [style*=";color:rgb(127, 140, 141)" i],
+        html[data-theme="pink"] [style*=";color: rgb(127, 140, 141)" i],
+        html[data-theme="pink"] [style*="; color:rgb(127, 140, 141)" i],
+        html[data-theme="pink"] [style*="; color: rgb(127, 140, 141)" i],
+        html[data-theme="pink"] [style^="color:#6c757d" i],
+        html[data-theme="pink"] [style^="color: #6c757d" i],
+        html[data-theme="pink"] [style*=";color:#6c757d" i],
+        html[data-theme="pink"] [style*=";color: #6c757d" i],
+        html[data-theme="pink"] [style*="; color:#6c757d" i],
+        html[data-theme="pink"] [style*="; color: #6c757d" i],
+        html[data-theme="pink"] [style^="color:rgb(108, 117, 125)" i],
+        html[data-theme="pink"] [style^="color: rgb(108, 117, 125)" i],
+        html[data-theme="pink"] [style*=";color:rgb(108, 117, 125)" i],
+        html[data-theme="pink"] [style*=";color: rgb(108, 117, 125)" i],
+        html[data-theme="pink"] [style*="; color:rgb(108, 117, 125)" i],
+        html[data-theme="pink"] [style*="; color: rgb(108, 117, 125)" i],
+        html[data-theme="pink"] [style^="color:#777" i],
+        html[data-theme="pink"] [style^="color: #777" i],
+        html[data-theme="pink"] [style*=";color:#777" i],
+        html[data-theme="pink"] [style*=";color: #777" i],
+        html[data-theme="pink"] [style*="; color:#777" i],
+        html[data-theme="pink"] [style*="; color: #777" i],
+        html[data-theme="pink"] [style^="color:rgb(119, 119, 119)" i],
+        html[data-theme="pink"] [style^="color: rgb(119, 119, 119)" i],
+        html[data-theme="pink"] [style*=";color:rgb(119, 119, 119)" i],
+        html[data-theme="pink"] [style*=";color: rgb(119, 119, 119)" i],
+        html[data-theme="pink"] [style*="; color:rgb(119, 119, 119)" i],
+        html[data-theme="pink"] [style*="; color: rgb(119, 119, 119)" i] { color: #8a1e5c !important; }
+        html[data-theme="pink"] .ch-status, html[data-theme="pink"] .ch-hint, html[data-theme="pink"] .vpd-hint { color: #8a1e5c; }
         html[data-theme="pink"] [style*="background:#f8f9fa" i],
         html[data-theme="pink"] [style*="background: #f8f9fa" i],
         html[data-theme="pink"] [style*="background-color:#f8f9fa" i],
@@ -589,9 +662,9 @@ const char* htmlPage = R"rawliteral(
         html[data-theme="pink"] [style*="background:rgb(248, 249, 250)" i],
         html[data-theme="pink"] [style*="background: rgb(248, 249, 250)" i],
         html[data-theme="pink"] [style*="background-color:rgb(248, 249, 250)" i],
-        html[data-theme="pink"] [style*="background-color: rgb(248, 249, 250)" i] { background: #fff0f6 !important; }
-        html[data-theme="pink"] .ch-days tr[data-day]:hover td { background: #ffe4f0; }
-        html[data-theme="pink"] input[type=checkbox], html[data-theme="pink"] input[type=range] { accent-color: #e84393; }
+        html[data-theme="pink"] [style*="background-color: rgb(248, 249, 250)" i] { background: #ffb0da !important; }
+        html[data-theme="pink"] .ch-days tr[data-day]:hover td { background: #ff9fd2; }
+        html[data-theme="pink"] input[type=checkbox], html[data-theme="pink"] input[type=range] { accent-color: #ff1493; }
         html[data-theme="pink"] [style*="background:#27ae60" i],
         html[data-theme="pink"] [style*="background: #27ae60" i],
         html[data-theme="pink"] [style*="background-color:#27ae60" i],
@@ -599,7 +672,7 @@ const char* htmlPage = R"rawliteral(
         html[data-theme="pink"] [style*="background:rgb(39, 174, 96)" i],
         html[data-theme="pink"] [style*="background: rgb(39, 174, 96)" i],
         html[data-theme="pink"] [style*="background-color:rgb(39, 174, 96)" i],
-        html[data-theme="pink"] [style*="background-color: rgb(39, 174, 96)" i] { background: #e84393 !important; }
+        html[data-theme="pink"] [style*="background-color: rgb(39, 174, 96)" i] { background: #ff1493 !important; }
         html[data-theme="pink"] [style^="color:#27ae60" i],
         html[data-theme="pink"] [style^="color: #27ae60" i],
         html[data-theme="pink"] [style*=";color:#27ae60" i],
@@ -611,7 +684,7 @@ const char* htmlPage = R"rawliteral(
         html[data-theme="pink"] [style*=";color:rgb(39, 174, 96)" i],
         html[data-theme="pink"] [style*=";color: rgb(39, 174, 96)" i],
         html[data-theme="pink"] [style*="; color:rgb(39, 174, 96)" i],
-        html[data-theme="pink"] [style*="; color: rgb(39, 174, 96)" i] { color: #e84393 !important; }
+        html[data-theme="pink"] [style*="; color: rgb(39, 174, 96)" i] { color: #ff1493 !important; }
     </style>
     <script>document.documentElement.setAttribute('data-lang', localStorage.getItem('aeroponik-ui-lang') || 'de');</script>
     <script>
