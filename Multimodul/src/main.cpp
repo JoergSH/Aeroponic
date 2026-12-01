@@ -160,10 +160,8 @@ void setup() {
     while (!Serial && millis() - waitStart < 3000) delay(10);
     Serial.println("\n\nMultimodul (RP2040-Zero): RS485-Luefter (0x51) + optional MS2 (0x20) / Analog (0x50)");
 
-    // Diagnose fuer die haeufigen unerklaerten Reboots: es gibt keinen Software-Watchdog in
-    // diesem Projekt, die Reset-Ursache muss also entweder BROWNOUT_RESET/GLITCH_RESET
-    // (Stromversorgung) oder etwas anderes sein -- das hier direkt beim Boot mitloggen, statt
-    // weiter zu raten.
+    // Reset-Ursache beim Boot mitloggen (Diagnose fuer Reboots). Seit FW 1.3.5 gibt es einen
+    // Hardware-Watchdog (siehe unten): WDT_RESET heisst dann "Firmware hing und wurde neu gestartet".
     switch (rp2040.getResetReason()) {
         case RP2040::PWRON_RESET:    Serial.println("[BOOT] Reset-Ursache: Power-On"); break;
         case RP2040::RUN_PIN_RESET:  Serial.println("[BOOT] Reset-Ursache: RUN-Pin (manueller Reset)"); break;
@@ -174,6 +172,13 @@ void setup() {
         case RP2040::BROWNOUT_RESET: Serial.println("[BOOT] Reset-Ursache: ⚠️ Brownout (Versorgungsspannung eingebrochen)"); break;
         default:                     Serial.println("[BOOT] Reset-Ursache: unbekannt"); break;
     }
+
+    // Hardware-Watchdog: haengt die Firmware (z. B. 29.11.2026: nach einem USB-Abbruch/-Wiederverbinden
+    // 2,5 h keine RS485-Antwort mehr, erst Stromlos-Machen half), startet der RP2040 nach 8 s selbst
+    // neu. Das Setup unten braucht deutlich weniger (I2C-Init mit Pausen < 2 s), loop() setzt ihn
+    // bei jedem Durchlauf zurueck. Der Master erkennt den Neustart an der neuen Boot-ID und
+    // schreibt die PWM-Sollwerte neu.
+    rp2040.wdt_begin(8000);
 
     // Boot-ID: einmalig zufaellig pro Start, damit der Master jeden Neustart dieses Slaves
     // zuverlaessig erkennt (auch wenn er zu kurz war, um als Bus-Unterbrechung aufzufallen) und
@@ -266,6 +271,7 @@ void setup() {
 }
 
 void loop() {
+    rp2040.wdt_reset();
     rs485_slave_loop();
 
     uint32_t now = millis();
