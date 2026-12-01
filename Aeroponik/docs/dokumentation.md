@@ -40,6 +40,9 @@ Systemdokumentation — Master (ESP32-S3) mit RS485-Geräten und drahtlosen Sens
 - [Steckdosen](#steckdosen)
 - [Erststart & Konfiguration](#erststart--konfiguration)
 
+**Weitere Geräte (WLAN)**
+- [Füllstand-Modul](#füllstand-modul)
+
 **Referenz**
 - [Serial-Kommandos](#serial-kommandos)
 
@@ -834,6 +837,27 @@ Gespeichert wird im NVS-Namespace `nodecfg` (`id`, `chan`, beim EC-Handmessgerä
 
 ---
 
+### Füllstand-Modul
+
+Eigenes Projekt `Fuellstand/` (ESP32-C3 Super Mini, eigenes WLAN-Gerät, keine RS485-/ESP-NOW-Verbindung). Es pumpt den **Rücklaufbehälter** ab und meldet jeden Zyklus an die Steuerung. Verdrahtung, Einrichtung und Weboberfläche: [Fuellstand/README.md](../../Fuellstand/README.md).
+
+#### Ablauf
+
+- Oberer Schwimmer (MAX) meldet Wasser → Pumpe läuft mit Sanftanlauf (DRV8871, PWM-Rampe) an.
+- Pumpe läuft, bis der untere Schwimmer (MIN) frei ist, dann noch die Nachlaufzeit, dann sanft aus.
+- **Laufzeitalarm:** MIN nach `alarm_min` Minuten nicht erreicht → Telegram, optional Abschalten mit Sperre bis zur Quittierung (Trockenlaufschutz).
+- Unplausible Schwimmer (MAX nass, MIN trocken) → Automatik pausiert, Telegram.
+
+#### Meldung an die Steuerung
+
+Nach jedem Zyklus sendet das Modul `POST /api/ruecklauf` an die in seiner Weboberfläche eingetragene Adresse der Steuerung (siehe [REST-API](#daten-log--download)). Die Steuerung schreibt daraus eine Zeile in `Ruecklauf.csv`; Wiederholungen mit derselben Startzeit werden ignoriert. Gemeldet wird nur bei stehender Pumpe, ohne Verbindung warten bis zu 16 Meldungen.
+
+- `art`: `auto` · `manuell` · `stopp` (von Hand abgebrochen) · `alarm` (per Laufzeitalarm abgeschaltet)
+- `volumen_ml`: am Modul eingestelltes Volumen zwischen MIN und MAX, bei automatischen Zyklen und seit Füllstand-FW 1.2.1 auch bei `alarm`; manuelle Zyklen 0
+- `bis_min_s`: Pumpzeit bis MIN frei (ohne Nachlauf) — steigt sie über Wochen, lässt die Pumpe nach oder der Zulauf wird stärker
+
+Auswertung → **Rücklauf** zeigt daraus Liter pro Tag, Zyklen und Ø Zeit bis MIN.
+
 ### Serial-Kommandos
 
 Baudrate **115200** · Zeilenende **LF** oder **CR+LF**
@@ -892,6 +916,9 @@ System documentation — master (ESP32-S3) with RS485 devices and wireless senso
 - [Multisensor](#multisensor-2)
 - [Sockets](#sockets)
 - [First Boot & Configuration](#first-boot--configuration)
+
+**Other devices (WiFi)**
+- [Level Module](#level-module)
 
 **Reference**
 - [Serial Commands](#serial-commands)
@@ -1686,6 +1713,27 @@ The ESP-NOW nodes (sockets, Multisensor in ESP-NOW mode, EC handheld meter) need
 Stored in the NVS namespace `nodecfg` (`id`, `chan`, for the EC handheld meter also the transmit power level `txlvl`). If the connection is lost during operation (30 s without an answer), the node registers again and starts searching the channel after about 6 s.
 
 ---
+
+### Level Module
+
+Separate project `Fuellstand/` (ESP32-C3 Super Mini, its own WiFi device, no RS485/ESP-NOW link). It pumps out the **return-flow tank** and reports every cycle to the controller. Wiring, setup and web interface: [Fuellstand/README.md](../../Fuellstand/README.md) (German).
+
+#### Sequence
+
+- Upper float (MAX) reports water → pump starts with a soft start (DRV8871, PWM ramp).
+- The pump runs until the lower float (MIN) is clear, then for the run-on time, then ramps down.
+- **Runtime alarm:** MIN not reached after `alarm_min` minutes → Telegram, optionally switch off and lock until acknowledged (dry-run protection).
+- Implausible floats (MAX wet, MIN dry) → automatic mode pauses, Telegram.
+
+#### Report to the controller
+
+After every cycle the module sends `POST /api/ruecklauf` to the controller address entered in its web interface (see [REST API](#data-log--download)). The controller writes a row to `Ruecklauf.csv`; repeats with the same start time are ignored. Reports are only sent while the pump is idle; without a connection up to 16 reports are queued.
+
+- `art`: `auto` · `manuell` (manual) · `stopp` (stopped by hand) · `alarm` (stopped by the runtime alarm)
+- `volumen_ml`: volume between MIN and MAX set on the module, for automatic cycles and, since level-module FW 1.2.1, also for `alarm`; manual cycles 0
+- `bis_min_s`: pump time until MIN is clear (without run-on) — if it rises over weeks, the pump is weakening or the inflow is increasing
+
+Analysis → **Return flow** shows litres per day, cycles and average time to MIN.
 
 ### Serial Commands
 

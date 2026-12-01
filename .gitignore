@@ -23,8 +23,8 @@ DokuEtc/
 # Private Projekt-Fotos/STLs (z. B. Demineralisierungsanlage) — nur lokal, nicht für öffentliches Repo
 Doku/
 
-# Füllstand-Steuerung — vorerst nur lokal
-Fuellstand/
+# Füllstand-Steuerung: nur die lokale Voreinstellung (IP der Steuerung) bleibt privat
+Fuellstand/src/local_config.h
 
 # Licht-Logger (Lichtausfall-Suche im Zelt) — nur lokal
 LichtLogger/

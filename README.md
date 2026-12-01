@@ -26,6 +26,7 @@ Multi-Root-Workspace, öffnen über `Aeroponik.code-workspace` (VSCode + [pioard
 | `Multimodul` | RP2040-Zero | RS485 | 4× Zeltlüfter-PWM/Tacho + optional Zelt-Klima (SCD41/AS7341) und/oder 0-10V-Ausgang (GP8403) über einen zweiten I2C-Bus, Hardware-Erkennung beim Boot |
 | `ProtoRS485` | ESP32-C3 | RS485 | Generischer Modbus-RTU-Slave-Simulator mit WS2812-Anzeige zum Testen ohne echte Hardware — aktuell das Analog-Ausgangsmodul emulierend, für andere Geräte anpassbar |
 | `EC-PH-Meter` | ESP32 (LOLIN32 Lite) | ESP-NOW | Akku-Handmessgerät für EC und pH (TDS-Modul + DFRobot pH V2 über ADS1115, DS18B20-Temperaturkompensation, ST7789-Display); sendet Messungen auf Tastendruck an den Master (`EC-Messungen.csv`) |
+| `Fuellstand` | ESP32-C3 Super Mini | WLAN | Abpump-Steuerung für den Rücklaufbehälter: 2 Schwimmerschalter, Pumpe über DRV8871 mit Sanftanlauf, Weboberfläche, Telegram; meldet jeden Pumpzyklus an den Master (`Ruecklauf.csv`) |
 | `shared/espnow_common` | — | — | Gemeinsam genutzte ESP-NOW-Protokoll-Library für Master/Multisensor/Steckdosen |
 
 ### Funktionsübersicht
@@ -78,6 +79,7 @@ Multi-root workspace, open via `Aeroponik.code-workspace` (VSCode + [pioarduino]
 | `Multimodul` | RP2040-Zero | RS485 | 4× tent fan PWM/tacho + optional tent climate (SCD41/AS7341) and/or 0-10V output (GP8403) on a second I2C bus, hardware auto-detected at boot |
 | `ProtoRS485` | ESP32-C3 | RS485 | Generic Modbus RTU slave simulator with a WS2812 display for testing without real hardware — currently emulates the analog output module, adaptable for other devices |
 | `EC-PH-Meter` | ESP32 (LOLIN32 Lite) | ESP-NOW | Battery handheld meter for EC and pH (TDS module + DFRobot pH V2 via ADS1115, DS18B20 temperature compensation, ST7789 display); sends measurements to the master on a button press (`EC-Messungen.csv`) |
+| `Fuellstand` | ESP32-C3 Super Mini | WiFi | Pump-out controller for the return-flow tank: 2 float switches, pump via DRV8871 with soft start, web interface, Telegram; reports every pump cycle to the master (`Ruecklauf.csv`) |
 | `shared/espnow_common` | — | — | Shared ESP-NOW protocol library used by master/Multisensor/Steckdosen |
 
 ### Features
