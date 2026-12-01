@@ -226,8 +226,371 @@ const char* htmlPage = R"rawliteral(
             padding: 3px 9px; border-radius: 3px; cursor: pointer;
         }
         .lang-btn.active { background: #27ae60; color: #fff; }
+        .theme-btn {
+            font: inherit; font-size: 14px; line-height: 1; cursor: pointer;
+            background: #f8f9fa; border: 1px solid #ddd; border-radius: 5px; padding: 4px 8px;
+        }
+        html[data-theme="dark"] .theme-btn { background: #252a31; border-color: #3a4049; }
+
+        /* ===== Dark Mode (Umschalter oben rechts, gespeichert im Browser) ===== */
+        html[data-theme="dark"] { color-scheme: dark; }
+        html[data-theme="dark"] body { background-color: #121417; color: #dfe3e8; }
+        html[data-theme="dark"] .container { background-color: #1c1f24; box-shadow: 0 4px 10px rgba(0,0,0,0.5); }
+        html[data-theme="dark"] h1, html[data-theme="dark"] h3 { color: #e8ecf0; }
+        html[data-theme="dark"] .sensor-box { background-color: #1f3a2b; }
+        html[data-theme="dark"] .sensor-box.main { background-color: #1d4430; }
+        html[data-theme="dark"] .sensor-value { color: #e8ecf0; }
+        html[data-theme="dark"] .sensor-value.main { color: #4cd787; }
+        html[data-theme="dark"] .sensor-unit { color: #9aa3ac; }
+        html[data-theme="dark"] .control-section,
+        html[data-theme="dark"] .status-box-info,
+        html[data-theme="dark"] .system-info { background-color: #252a31; }
+        html[data-theme="dark"] .system-value { background-color: #2b3038; }
+        html[data-theme="dark"] .status-label { color: #9aa3ac; }
+        html[data-theme="dark"] .sys-label { color: #c3c9d1; }
+        html[data-theme="dark"] .status-on  { background-color: #1f3a2b; color: #8fd19e; border-color: #2d5a3d; }
+        html[data-theme="dark"] .status-off,
+        html[data-theme="dark"] .warning    { background-color: #3d2226; color: #f1a7ae; }
+        html[data-theme="dark"] .status-off { border-color: #6b2f36; }
+        html[data-theme="dark"] .update-section { background-color: #3a3220; }
+        html[data-theme="dark"] .progress-bar { background-color: #343a42; }
+        html[data-theme="dark"] .tabs { border-bottom-color: #3a4049; }
+        html[data-theme="dark"] .tab { background-color: #252a31; color: #c3c9d1; }
+        html[data-theme="dark"] .tab.active { background-color: #1c1f24; color: #e8ecf0; }
+        html[data-theme="dark"] .lang-toggle { background: #252a31; border-color: #3a4049; }
+        html[data-theme="dark"] .lang-btn { color: #9aa3ac; }
+        html[data-theme="dark"] .lang-btn.active { background: #27ae60; color: #fff; }
+        html[data-theme="dark"] .file-input { border-color: #3a4049; }
+        html[data-theme="dark"] input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),
+        html[data-theme="dark"] select, html[data-theme="dark"] textarea {
+            background-color: #16191d !important; color: #dfe3e8 !important; border-color: #3a4049 !important;
+        }
+        html[data-theme="dark"] a { color: #6cb6ff; }
+        html[data-theme="dark"] table td, html[data-theme="dark"] table th { border-color: #343a42; }
+        /* Auswertung + VPD-Karte (eigene <style>-Bloecke in page_charts.h / page_klima.h) */
+        html[data-theme="dark"] .ch-tgroup, html[data-theme="dark"] .ch-card { background: #252a31; }
+        html[data-theme="dark"] .ch-panel { background: #1a1d22; border-color: #343a42; }
+        html[data-theme="dark"] .ch-head .ch-title, html[data-theme="dark"] .ch-c-main,
+        html[data-theme="dark"] .vpd-big { color: #e3e8ee; }
+        html[data-theme="dark"] .ch-tg-title, html[data-theme="dark"] .ch-li,
+        html[data-theme="dark"] .ch-c-title { color: #bfc5cc; }
+        html[data-theme="dark"] .ch-c-sub, html[data-theme="dark"] .ch-hoverbar { color: #a9b0b9; }
+        html[data-theme="dark"] .ch-bar, html[data-theme="dark"] .vpd-gauge { background: #343a42; }
+        html[data-theme="dark"] .ch-days th { background: #2b3038; color: #bfc5cc; }
+        html[data-theme="dark"] .ch-days td { border-bottom-color: #343a42; }
+        html[data-theme="dark"] .ch-days tr[data-day]:hover td { background: #1f3a2b; }
+        html[data-theme="dark"] .vpd-box { background: #2b3038; border-color: #3a4049; }
+        /* Inline-Styles (style="...") und per JS gesetzte Farben, auch in der rgb()-Schreibweise,
+           die der Browser nach einer Aenderung per element.style verwendet */
+        html[data-theme="dark"] [style*="background:#fff" i],
+        html[data-theme="dark"] [style*="background: #fff" i],
+        html[data-theme="dark"] [style*="background-color:#fff" i],
+        html[data-theme="dark"] [style*="background-color: #fff" i],
+        html[data-theme="dark"] [style*="background:rgb(255, 255, 255)" i],
+        html[data-theme="dark"] [style*="background: rgb(255, 255, 255)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(255, 255, 255)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(255, 255, 255)" i],
+        html[data-theme="dark"] [style*="background:white" i],
+        html[data-theme="dark"] [style*="background: white" i],
+        html[data-theme="dark"] [style*="background-color:white" i],
+        html[data-theme="dark"] [style*="background-color: white" i] { background: #2b3038 !important; }
+        html[data-theme="dark"] [style*="background:#f8f9fa" i],
+        html[data-theme="dark"] [style*="background: #f8f9fa" i],
+        html[data-theme="dark"] [style*="background-color:#f8f9fa" i],
+        html[data-theme="dark"] [style*="background-color: #f8f9fa" i],
+        html[data-theme="dark"] [style*="background:rgb(248, 249, 250)" i],
+        html[data-theme="dark"] [style*="background: rgb(248, 249, 250)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(248, 249, 250)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(248, 249, 250)" i],
+        html[data-theme="dark"] [style*="background:#f0f0f0" i],
+        html[data-theme="dark"] [style*="background: #f0f0f0" i],
+        html[data-theme="dark"] [style*="background-color:#f0f0f0" i],
+        html[data-theme="dark"] [style*="background-color: #f0f0f0" i],
+        html[data-theme="dark"] [style*="background:rgb(240, 240, 240)" i],
+        html[data-theme="dark"] [style*="background: rgb(240, 240, 240)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(240, 240, 240)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(240, 240, 240)" i],
+        html[data-theme="dark"] [style*="background:#f1f3f5" i],
+        html[data-theme="dark"] [style*="background: #f1f3f5" i],
+        html[data-theme="dark"] [style*="background-color:#f1f3f5" i],
+        html[data-theme="dark"] [style*="background-color: #f1f3f5" i],
+        html[data-theme="dark"] [style*="background:rgb(241, 243, 245)" i],
+        html[data-theme="dark"] [style*="background: rgb(241, 243, 245)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(241, 243, 245)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(241, 243, 245)" i] { background: #252a31 !important; }
+        html[data-theme="dark"] [style*="background:#eee" i],
+        html[data-theme="dark"] [style*="background: #eee" i],
+        html[data-theme="dark"] [style*="background-color:#eee" i],
+        html[data-theme="dark"] [style*="background-color: #eee" i],
+        html[data-theme="dark"] [style*="background:rgb(238, 238, 238)" i],
+        html[data-theme="dark"] [style*="background: rgb(238, 238, 238)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(238, 238, 238)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(238, 238, 238)" i],
+        html[data-theme="dark"] [style*="background:#e9ecef" i],
+        html[data-theme="dark"] [style*="background: #e9ecef" i],
+        html[data-theme="dark"] [style*="background-color:#e9ecef" i],
+        html[data-theme="dark"] [style*="background-color: #e9ecef" i],
+        html[data-theme="dark"] [style*="background:rgb(233, 236, 239)" i],
+        html[data-theme="dark"] [style*="background: rgb(233, 236, 239)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(233, 236, 239)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(233, 236, 239)" i] { background: #343a42 !important; }
+        html[data-theme="dark"] [style*="background:#d4edda" i],
+        html[data-theme="dark"] [style*="background: #d4edda" i],
+        html[data-theme="dark"] [style*="background-color:#d4edda" i],
+        html[data-theme="dark"] [style*="background-color: #d4edda" i],
+        html[data-theme="dark"] [style*="background:rgb(212, 237, 218)" i],
+        html[data-theme="dark"] [style*="background: rgb(212, 237, 218)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(212, 237, 218)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(212, 237, 218)" i],
+        html[data-theme="dark"] [style*="background:#e8f8f0" i],
+        html[data-theme="dark"] [style*="background: #e8f8f0" i],
+        html[data-theme="dark"] [style*="background-color:#e8f8f0" i],
+        html[data-theme="dark"] [style*="background-color: #e8f8f0" i],
+        html[data-theme="dark"] [style*="background:rgb(232, 248, 240)" i],
+        html[data-theme="dark"] [style*="background: rgb(232, 248, 240)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(232, 248, 240)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(232, 248, 240)" i],
+        html[data-theme="dark"] [style*="background:#d5f5e3" i],
+        html[data-theme="dark"] [style*="background: #d5f5e3" i],
+        html[data-theme="dark"] [style*="background-color:#d5f5e3" i],
+        html[data-theme="dark"] [style*="background-color: #d5f5e3" i],
+        html[data-theme="dark"] [style*="background:rgb(213, 245, 227)" i],
+        html[data-theme="dark"] [style*="background: rgb(213, 245, 227)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(213, 245, 227)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(213, 245, 227)" i],
+        html[data-theme="dark"] [style*="background:#eef7f1" i],
+        html[data-theme="dark"] [style*="background: #eef7f1" i],
+        html[data-theme="dark"] [style*="background-color:#eef7f1" i],
+        html[data-theme="dark"] [style*="background-color: #eef7f1" i],
+        html[data-theme="dark"] [style*="background:rgb(238, 247, 241)" i],
+        html[data-theme="dark"] [style*="background: rgb(238, 247, 241)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(238, 247, 241)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(238, 247, 241)" i] { background: #1f3a2b !important; }
+        html[data-theme="dark"] [style*="background:#f8d7da" i],
+        html[data-theme="dark"] [style*="background: #f8d7da" i],
+        html[data-theme="dark"] [style*="background-color:#f8d7da" i],
+        html[data-theme="dark"] [style*="background-color: #f8d7da" i],
+        html[data-theme="dark"] [style*="background:rgb(248, 215, 218)" i],
+        html[data-theme="dark"] [style*="background: rgb(248, 215, 218)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(248, 215, 218)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(248, 215, 218)" i],
+        html[data-theme="dark"] [style*="background:#fde8e8" i],
+        html[data-theme="dark"] [style*="background: #fde8e8" i],
+        html[data-theme="dark"] [style*="background-color:#fde8e8" i],
+        html[data-theme="dark"] [style*="background-color: #fde8e8" i],
+        html[data-theme="dark"] [style*="background:rgb(253, 232, 232)" i],
+        html[data-theme="dark"] [style*="background: rgb(253, 232, 232)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(253, 232, 232)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(253, 232, 232)" i] { background: #3d2226 !important; }
+        html[data-theme="dark"] [style*="background:#fff3cd" i],
+        html[data-theme="dark"] [style*="background: #fff3cd" i],
+        html[data-theme="dark"] [style*="background-color:#fff3cd" i],
+        html[data-theme="dark"] [style*="background-color: #fff3cd" i],
+        html[data-theme="dark"] [style*="background:rgb(255, 243, 205)" i],
+        html[data-theme="dark"] [style*="background: rgb(255, 243, 205)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(255, 243, 205)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(255, 243, 205)" i],
+        html[data-theme="dark"] [style*="background:#fff8e1" i],
+        html[data-theme="dark"] [style*="background: #fff8e1" i],
+        html[data-theme="dark"] [style*="background-color:#fff8e1" i],
+        html[data-theme="dark"] [style*="background-color: #fff8e1" i],
+        html[data-theme="dark"] [style*="background:rgb(255, 248, 225)" i],
+        html[data-theme="dark"] [style*="background: rgb(255, 248, 225)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(255, 248, 225)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(255, 248, 225)" i],
+        html[data-theme="dark"] [style*="background:#fff3e0" i],
+        html[data-theme="dark"] [style*="background: #fff3e0" i],
+        html[data-theme="dark"] [style*="background-color:#fff3e0" i],
+        html[data-theme="dark"] [style*="background-color: #fff3e0" i],
+        html[data-theme="dark"] [style*="background:rgb(255, 243, 224)" i],
+        html[data-theme="dark"] [style*="background: rgb(255, 243, 224)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(255, 243, 224)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(255, 243, 224)" i] { background: #3a3220 !important; }
+        html[data-theme="dark"] [style*="background:#f0f8ff" i],
+        html[data-theme="dark"] [style*="background: #f0f8ff" i],
+        html[data-theme="dark"] [style*="background-color:#f0f8ff" i],
+        html[data-theme="dark"] [style*="background-color: #f0f8ff" i],
+        html[data-theme="dark"] [style*="background:rgb(240, 248, 255)" i],
+        html[data-theme="dark"] [style*="background: rgb(240, 248, 255)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(240, 248, 255)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(240, 248, 255)" i],
+        html[data-theme="dark"] [style*="background:#e8f4fd" i],
+        html[data-theme="dark"] [style*="background: #e8f4fd" i],
+        html[data-theme="dark"] [style*="background-color:#e8f4fd" i],
+        html[data-theme="dark"] [style*="background-color: #e8f4fd" i],
+        html[data-theme="dark"] [style*="background:rgb(232, 244, 253)" i],
+        html[data-theme="dark"] [style*="background: rgb(232, 244, 253)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(232, 244, 253)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(232, 244, 253)" i],
+        html[data-theme="dark"] [style*="background:#d1ecf1" i],
+        html[data-theme="dark"] [style*="background: #d1ecf1" i],
+        html[data-theme="dark"] [style*="background-color:#d1ecf1" i],
+        html[data-theme="dark"] [style*="background-color: #d1ecf1" i],
+        html[data-theme="dark"] [style*="background:rgb(209, 236, 241)" i],
+        html[data-theme="dark"] [style*="background: rgb(209, 236, 241)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(209, 236, 241)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(209, 236, 241)" i] { background: #1d2f3d !important; }
+        html[data-theme="dark"] [style^="color:#2c3e50" i],
+        html[data-theme="dark"] [style*=";color:#2c3e50" i],
+        html[data-theme="dark"] [style*="; color:#2c3e50" i],
+        html[data-theme="dark"] [style^="color: #2c3e50" i],
+        html[data-theme="dark"] [style*=";color: #2c3e50" i],
+        html[data-theme="dark"] [style*="; color: #2c3e50" i],
+        html[data-theme="dark"] [style^="color:rgb(44, 62, 80)" i],
+        html[data-theme="dark"] [style*=";color:rgb(44, 62, 80)" i],
+        html[data-theme="dark"] [style*="; color:rgb(44, 62, 80)" i],
+        html[data-theme="dark"] [style^="color: rgb(44, 62, 80)" i],
+        html[data-theme="dark"] [style*=";color: rgb(44, 62, 80)" i],
+        html[data-theme="dark"] [style*="; color: rgb(44, 62, 80)" i] { color: #e3e8ee !important; }
+        html[data-theme="dark"] [style^="color:#333" i],
+        html[data-theme="dark"] [style*=";color:#333" i],
+        html[data-theme="dark"] [style*="; color:#333" i],
+        html[data-theme="dark"] [style^="color: #333" i],
+        html[data-theme="dark"] [style*=";color: #333" i],
+        html[data-theme="dark"] [style*="; color: #333" i],
+        html[data-theme="dark"] [style^="color:rgb(51, 51, 51)" i],
+        html[data-theme="dark"] [style*=";color:rgb(51, 51, 51)" i],
+        html[data-theme="dark"] [style*="; color:rgb(51, 51, 51)" i],
+        html[data-theme="dark"] [style^="color: rgb(51, 51, 51)" i],
+        html[data-theme="dark"] [style*=";color: rgb(51, 51, 51)" i],
+        html[data-theme="dark"] [style*="; color: rgb(51, 51, 51)" i] { color: #d6dbe1 !important; }
+        html[data-theme="dark"] [style^="color:#495057" i],
+        html[data-theme="dark"] [style*=";color:#495057" i],
+        html[data-theme="dark"] [style*="; color:#495057" i],
+        html[data-theme="dark"] [style^="color: #495057" i],
+        html[data-theme="dark"] [style*=";color: #495057" i],
+        html[data-theme="dark"] [style*="; color: #495057" i],
+        html[data-theme="dark"] [style^="color:rgb(73, 80, 87)" i],
+        html[data-theme="dark"] [style*=";color:rgb(73, 80, 87)" i],
+        html[data-theme="dark"] [style*="; color:rgb(73, 80, 87)" i],
+        html[data-theme="dark"] [style^="color: rgb(73, 80, 87)" i],
+        html[data-theme="dark"] [style*=";color: rgb(73, 80, 87)" i],
+        html[data-theme="dark"] [style*="; color: rgb(73, 80, 87)" i] { color: #c3c9d1 !important; }
+        html[data-theme="dark"] [style^="color:#555" i],
+        html[data-theme="dark"] [style*=";color:#555" i],
+        html[data-theme="dark"] [style*="; color:#555" i],
+        html[data-theme="dark"] [style^="color: #555" i],
+        html[data-theme="dark"] [style*=";color: #555" i],
+        html[data-theme="dark"] [style*="; color: #555" i],
+        html[data-theme="dark"] [style^="color:rgb(85, 85, 85)" i],
+        html[data-theme="dark"] [style*=";color:rgb(85, 85, 85)" i],
+        html[data-theme="dark"] [style*="; color:rgb(85, 85, 85)" i],
+        html[data-theme="dark"] [style^="color: rgb(85, 85, 85)" i],
+        html[data-theme="dark"] [style*=";color: rgb(85, 85, 85)" i],
+        html[data-theme="dark"] [style*="; color: rgb(85, 85, 85)" i] { color: #bfc5cc !important; }
+        html[data-theme="dark"] [style^="color:#666" i],
+        html[data-theme="dark"] [style*=";color:#666" i],
+        html[data-theme="dark"] [style*="; color:#666" i],
+        html[data-theme="dark"] [style^="color: #666" i],
+        html[data-theme="dark"] [style*=";color: #666" i],
+        html[data-theme="dark"] [style*="; color: #666" i],
+        html[data-theme="dark"] [style^="color:rgb(102, 102, 102)" i],
+        html[data-theme="dark"] [style*=";color:rgb(102, 102, 102)" i],
+        html[data-theme="dark"] [style*="; color:rgb(102, 102, 102)" i],
+        html[data-theme="dark"] [style^="color: rgb(102, 102, 102)" i],
+        html[data-theme="dark"] [style*=";color: rgb(102, 102, 102)" i],
+        html[data-theme="dark"] [style*="; color: rgb(102, 102, 102)" i] { color: #b3b9c1 !important; }
+        html[data-theme="dark"] [style^="color:#6c757d" i],
+        html[data-theme="dark"] [style*=";color:#6c757d" i],
+        html[data-theme="dark"] [style*="; color:#6c757d" i],
+        html[data-theme="dark"] [style^="color: #6c757d" i],
+        html[data-theme="dark"] [style*=";color: #6c757d" i],
+        html[data-theme="dark"] [style*="; color: #6c757d" i],
+        html[data-theme="dark"] [style^="color:rgb(108, 117, 125)" i],
+        html[data-theme="dark"] [style*=";color:rgb(108, 117, 125)" i],
+        html[data-theme="dark"] [style*="; color:rgb(108, 117, 125)" i],
+        html[data-theme="dark"] [style^="color: rgb(108, 117, 125)" i],
+        html[data-theme="dark"] [style*=";color: rgb(108, 117, 125)" i],
+        html[data-theme="dark"] [style*="; color: rgb(108, 117, 125)" i] { color: #9aa3ac !important; }
+        html[data-theme="dark"] [style^="color:#155724" i],
+        html[data-theme="dark"] [style*=";color:#155724" i],
+        html[data-theme="dark"] [style*="; color:#155724" i],
+        html[data-theme="dark"] [style^="color: #155724" i],
+        html[data-theme="dark"] [style*=";color: #155724" i],
+        html[data-theme="dark"] [style*="; color: #155724" i],
+        html[data-theme="dark"] [style^="color:rgb(21, 87, 36)" i],
+        html[data-theme="dark"] [style*=";color:rgb(21, 87, 36)" i],
+        html[data-theme="dark"] [style*="; color:rgb(21, 87, 36)" i],
+        html[data-theme="dark"] [style^="color: rgb(21, 87, 36)" i],
+        html[data-theme="dark"] [style*=";color: rgb(21, 87, 36)" i],
+        html[data-theme="dark"] [style*="; color: rgb(21, 87, 36)" i] { color: #8fd19e !important; }
+        html[data-theme="dark"] [style^="color:#721c24" i],
+        html[data-theme="dark"] [style*=";color:#721c24" i],
+        html[data-theme="dark"] [style*="; color:#721c24" i],
+        html[data-theme="dark"] [style^="color: #721c24" i],
+        html[data-theme="dark"] [style*=";color: #721c24" i],
+        html[data-theme="dark"] [style*="; color: #721c24" i],
+        html[data-theme="dark"] [style^="color:rgb(114, 28, 36)" i],
+        html[data-theme="dark"] [style*=";color:rgb(114, 28, 36)" i],
+        html[data-theme="dark"] [style*="; color:rgb(114, 28, 36)" i],
+        html[data-theme="dark"] [style^="color: rgb(114, 28, 36)" i],
+        html[data-theme="dark"] [style*=";color: rgb(114, 28, 36)" i],
+        html[data-theme="dark"] [style*="; color: rgb(114, 28, 36)" i] { color: #f1a7ae !important; }
+        html[data-theme="dark"] [style^="color:#856404" i],
+        html[data-theme="dark"] [style*=";color:#856404" i],
+        html[data-theme="dark"] [style*="; color:#856404" i],
+        html[data-theme="dark"] [style^="color: #856404" i],
+        html[data-theme="dark"] [style*=";color: #856404" i],
+        html[data-theme="dark"] [style*="; color: #856404" i],
+        html[data-theme="dark"] [style^="color:rgb(133, 100, 4)" i],
+        html[data-theme="dark"] [style*=";color:rgb(133, 100, 4)" i],
+        html[data-theme="dark"] [style*="; color:rgb(133, 100, 4)" i],
+        html[data-theme="dark"] [style^="color: rgb(133, 100, 4)" i],
+        html[data-theme="dark"] [style*=";color: rgb(133, 100, 4)" i],
+        html[data-theme="dark"] [style*="; color: rgb(133, 100, 4)" i] { color: #e6c46a !important; }
+        html[data-theme="dark"] [style^="color:#c0392b" i],
+        html[data-theme="dark"] [style*=";color:#c0392b" i],
+        html[data-theme="dark"] [style*="; color:#c0392b" i],
+        html[data-theme="dark"] [style^="color: #c0392b" i],
+        html[data-theme="dark"] [style*=";color: #c0392b" i],
+        html[data-theme="dark"] [style*="; color: #c0392b" i],
+        html[data-theme="dark"] [style^="color:rgb(192, 57, 43)" i],
+        html[data-theme="dark"] [style*=";color:rgb(192, 57, 43)" i],
+        html[data-theme="dark"] [style*="; color:rgb(192, 57, 43)" i],
+        html[data-theme="dark"] [style^="color: rgb(192, 57, 43)" i],
+        html[data-theme="dark"] [style*=";color: rgb(192, 57, 43)" i],
+        html[data-theme="dark"] [style*="; color: rgb(192, 57, 43)" i] { color: #ff8a7a !important; }
+        html[data-theme="dark"] [style*="solid #ddd" i],
+        html[data-theme="dark"] [style*="solid rgb(221, 221, 221)" i],
+        html[data-theme="dark"] [style*="solid #eee" i],
+        html[data-theme="dark"] [style*="solid rgb(238, 238, 238)" i],
+        html[data-theme="dark"] [style*="solid #e3e6ea" i],
+        html[data-theme="dark"] [style*="solid rgb(227, 230, 234)" i],
+        html[data-theme="dark"] [style*="solid #c3e6cb" i],
+        html[data-theme="dark"] [style*="solid rgb(195, 230, 203)" i],
+        html[data-theme="dark"] [style*="solid #f5c6cb" i],
+        html[data-theme="dark"] [style*="solid rgb(245, 198, 203)" i] { border-color: #3a4049 !important; }
     </style>
     <script>document.documentElement.setAttribute('data-lang', localStorage.getItem('aeroponik-ui-lang') || 'de');</script>
+    <script>
+        // Dark Mode: gespeicherte Wahl, sonst Systemeinstellung -- vor dem ersten Zeichnen setzen (kein Aufblitzen)
+        (function () {
+            let th = null;
+            try { th = localStorage.getItem('aeroponik-ui-theme'); } catch (e) {}
+            if (th !== 'dark' && th !== 'light')
+                th = (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+            document.documentElement.setAttribute('data-theme', th);
+            // Diagramme (Canvas) zeichnen ihre Gitter-/Beschriftungsfarben fest ein -- im Dark Mode
+            // werden die hellen Neutraltoene beim Setzen auf dunkle Entsprechungen umgebogen.
+            const M = { '#eef1f6': '#262b33', '#c5ccd4': '#4a525c', '#ececec': '#30353d', '#eee': '#30353d',
+                        '#f1f1f1': '#2a2f36', '#d0d4d9': '#4a525c', '#555': '#c3c9d1', '#777': '#a9b0b9',
+                        '#2c3e50': '#e3e8ee', '#fff': '#1a1d22', 'rgba(0,0,0,0.45)': 'rgba(255,255,255,0.45)' };
+            const P = window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype;
+            if (!P) return;
+            ['fillStyle', 'strokeStyle'].forEach(k => {
+                const d = Object.getOwnPropertyDescriptor(P, k);
+                if (!d || !d.set) return;
+                Object.defineProperty(P, k, { configurable: true, enumerable: d.enumerable, get: d.get,
+                    set(v) {
+                        if (typeof v === 'string' && document.documentElement.getAttribute('data-theme') === 'dark') {
+                            const m = M[v.toLowerCase()];
+                            if (m) v = m;
+                        }
+                        d.set.call(this, v);
+                    } });
+            });
+        })();
+    </script>
 </head>
 <body>
     <div class="container">
@@ -239,6 +602,7 @@ const char* htmlPage = R"rawliteral(
                 </div>
                 <div id="netzRow" style="font-size:1em;white-space:nowrap;padding:3px 10px;border-radius:12px;background:#d4edda;color:#155724;">⚡ <span id="netzText"><span class="de">Netz OK</span><span class="en">Mains OK</span></span></div>
                 <div style="font-size:1.1em;color:#555;white-space:nowrap;">🕐 <span id="datetime">--</span></div>
+                <button class="theme-btn" id="themeBtn" onclick="toggleTheme()" title="Hell / Dunkel – Light / Dark">🌙</button>
                 <div class="lang-toggle">
                     <button class="lang-btn" data-lang-btn="de" onclick="setLang('de')">DE</button>
                     <button class="lang-btn" data-lang-btn="en" onclick="setLang('en')">EN</button>

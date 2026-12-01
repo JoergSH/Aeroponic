@@ -119,6 +119,7 @@ R"rawliteral(
                     { id: 'fuell',  col: 'Fuellstand_%',      de: 'Füllstand',      en: 'Tank level',        panel: 'tank',  color: '#2980b9', on: false, unit: '%',   dec: 0 },
                     { id: 'fan',    col: 'LuefterLeistung_%', de: 'Lüfter',         en: 'Fan',               panel: 'act',   color: '#95a5a6', on: false, unit: '%',   dec: 0 },
                     { id: 'humOut', col: 'HumidAusgang',      de: 'Befeuchter',     en: 'Humidifier',        panel: 'act',   color: '#3498db', on: false, state: true },
+                    { id: 'heizOut', col: 'HeizAusgang',      de: 'Heizung',        en: 'Heater',            panel: 'act',   color: '#e67e22', on: false, state: true },
                     { id: 'co2Out', col: 'CO2Ausgang',        de: 'CO₂-Ventil',     en: 'CO₂ valve',         panel: 'act',   color: '#7f8c8d', on: false, state: true },
                     { id: 'wlan',   col: 'WLAN_dBm',          de: 'WLAN',           en: 'WiFi',              panel: 'diag',  color: '#2c3e50', on: false, unit: 'dBm', dec: 0 },
                     { id: 'ms2to',  col: 'MS2_Timeouts',      de: 'Zelt-Sensor Timeouts', en: 'Tent sensor timeouts', panel: 'diag', color: '#c0392b', on: false, unit: '', dec: 0, right: true, min0: true }
@@ -1327,8 +1328,8 @@ R"rawliteral(
             <div style="overflow-x:auto;margin-top:10px;"><table id="rlDays" class="ch-days"></table></div>
             <div style="overflow-x:auto;margin-top:10px;"><table id="rlLast" class="ch-days"></table></div>
             <div class="ch-hint">
-                <span class="de">Das Füllstand-Modul meldet jeden Pumpzyklus per WLAN. Liter = vollständige automatische Zyklen × Volumen zwischen den Schwimmern (am Modul eingestellt). „Bis MIN“ = Pumpzeit bis der untere Schwimmer frei ist, „Abstand“ = Zeit seit dem vorigen Zyklus (kürzer = mehr Rücklauf).</span>
-                <span class="en">The level module reports every pump cycle via WiFi. Litres = complete automatic cycles × volume between the floats (set on the module). "To MIN" = pumping time until the lower float is free, "Gap" = time since the previous cycle (shorter = more return flow).</span>
+                <span class="de">Das Füllstand-Modul meldet jeden Pumpzyklus per WLAN. Liter = automatische Zyklen × Volumen zwischen den Schwimmern (am Modul eingestellt), auch per Laufzeitalarm abgeschaltete Zyklen. „Bis MIN“ = Pumpzeit bis der untere Schwimmer frei ist, „Abstand“ = Zeit seit dem vorigen Zyklus (kürzer = mehr Rücklauf).</span>
+                <span class="en">The level module reports every pump cycle via WiFi. Litres = automatic cycles × volume between the floats (set on the module), including cycles stopped by the runtime alarm. "To MIN" = pumping time until the lower float is free, "Gap" = time since the previous cycle (shorter = more return flow).</span>
             </div>
 
             <script>
@@ -1390,7 +1391,8 @@ R"rawliteral(
                         const k = dayKey(r.t);
                         const o = map[k] || (map[k] = { k, t: new Date(new Date(r.t).setHours(0, 0, 0, 0)).getTime(), n: 0, ml: 0, s: 0, toMin: 0, nAuto: 0, gS: 0, gN: 0 });
                         if (isFinite(r.gap)) { o.gS += r.gap; o.gN++; }
-                        if (r.art === 'auto' || r.art === 'manuell') o.n++;
+                        // Alarm = per Laufzeitalarm abgeschaltet, zaehlt seit Fuellstand-FW 1.2.1 mit vollem Volumen
+                        if (r.art === 'auto' || r.art === 'manuell' || r.art === 'alarm') o.n++;
                         if (r.art === 'auto') { o.nAuto++; o.toMin += r.toMin; }
                         o.ml += r.ml; o.s += r.dur;
                     }

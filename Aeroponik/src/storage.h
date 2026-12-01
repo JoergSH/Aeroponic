@@ -71,6 +71,9 @@ struct LogEntry {
     float    ecTemp[EC_LOG_KATS];
     bool     ecPhOk[EC_LOG_KATS];     // pH mitgemessen (EC/pH-Meter, Byte 10-12) -> sonst leere Zelle
     float    ecPh[EC_LOG_KATS];
+    // Zeltheizung (1.27.0): Wunsch der Regelung (0/1) und Rueckmeldung der Steckdose (-1 = leer)
+    bool     heizAusgang;
+    int8_t   heizSteckdose;
 };
 
 // Eigene, tagesuebergreifende Datei fuer die EC-Messungen vom EC-Meter (eine Zeile je Messung).

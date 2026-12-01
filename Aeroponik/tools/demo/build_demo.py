@@ -54,7 +54,7 @@ def main():
 
     banner = (
         '<body>\n<div id="demoBanner" style="position:sticky;top:0;z-index:9999;margin:-20px -20px 16px;padding:8px 14px;'
-        'background:#fff3cd;border-bottom:2px solid #f0ad4e;color:#664d03;font-size:0.9em;text-align:center;">'
+        'background:#fff3cd;border-bottom:2px solid #f0ad4e;color:#856404;font-size:0.9em;text-align:center;">'
         '<b>DEMO</b> &ndash; '
         '<span class="de">simulierte Werte, keine echte Anlage. Änderungen gelten nur in diesem Tab und sind nach dem Neuladen weg.</span>'
         '<span class="en">simulated values, no real system. Changes only apply in this tab and are gone after reloading.</span>'

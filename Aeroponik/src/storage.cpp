@@ -129,7 +129,7 @@ void storage_log(time_t ts, const LogEntry &e) {
         if (check) {
             String firstLine = check.readStringUntil('\n');
             check.close();
-            if (firstLine.indexOf("pH_VE") < 0) {
+            if (firstLine.indexOf("HeizSteckdose") < 0) {
                 // Mehrere Formatwechsel am selben Tag (mehrere Updates): nie ein vorhandenes
                 // _alt ueberschreiben, sondern _alt2, _alt3 ... verwenden (sonst Datenverlust).
                 char oldName[32];
@@ -159,7 +159,7 @@ void storage_log(time_t ts, const LogEntry &e) {
                    "MS2_Abfragen,MS2_Timeouts,VPD_Blatt_kPa,VPD_Soll_min,VPD_Soll_max,"
                    "EC_Naehr_uS,EC_Naehr_Temp_C,EC_Rueck_uS,EC_Rueck_Temp_C,EC_CalMag_uS,EC_CalMag_Temp_C,"
                    "EC_Roh_uS,EC_Roh_Temp_C,EC_VE_uS,EC_VE_Temp_C,"
-                   "pH_Naehr,pH_Rueck,pH_CalMag,pH_Roh,pH_VE");
+                   "pH_Naehr,pH_Rueck,pH_CalMag,pH_Roh,pH_VE,HeizAusgang,HeizSteckdose");
     }
 
     char zeit[9];
@@ -205,6 +205,8 @@ void storage_log(time_t ts, const LogEntry &e) {
     }
     for (uint8_t k = 0; k < EC_LOG_KATS; k++)
         line += "," + (e.ecValid[k] && e.ecPhOk[k] ? String(e.ecPh[k], 2) : String(""));
+    line += "," + String(e.heizAusgang ? 1 : 0) + "," +
+            (e.heizSteckdose >= 0 ? String(e.heizSteckdose) : String(""));
 
     f.println(line);
     f.close();

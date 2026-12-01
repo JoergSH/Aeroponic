@@ -243,6 +243,18 @@ R"rawliteral(
                 o.textContent = (currentLang === 'en' ? o.dataset.en : o.dataset.de) || o.textContent;
             });
         }
+        // Dark Mode umschalten (Startwert setzt das Skript im <head>, siehe page.h)
+        function applyThemeButton() {
+            const b = document.getElementById('themeBtn');
+            if (b) b.textContent = document.documentElement.getAttribute('data-theme') === 'dark' ? '☀️' : '🌙';
+        }
+        function toggleTheme() {
+            const th = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', th);
+            try { localStorage.setItem('aeroponik-ui-theme', th); } catch (e) {}
+            applyThemeButton();
+            rebuildDynamicContent();   // Diagramme mit den passenden Farben neu zeichnen
+        }
         function setLang(lang) {
             currentLang = lang;
             document.documentElement.setAttribute('data-lang', lang);
@@ -263,8 +275,8 @@ R"rawliteral(
             if (ncc) ncc.innerHTML = '<div id="nodes_control_loading" style="text-align:center;color:#888;padding:30px;grid-column:1/-1;">' + t('loading') + '</div>';
             ventilKonfigGeladen = false;
             updateData(); updateVentile(); updateNodes(); updateRs485();
-            updateCo2Status(); updateHumidStatus(); updateFanStatus(); updateDwcStatus(); updateRaumlichtStatus(); updateGehaeuseFanStatus(); updateLueftmodulStatus();
-            loadTankKonfig(); loadZeitplan(); loadCo2Config(); loadHumidConfig(); loadDwcConfig(); loadRaumlichtConfig(); loadGehaeuseFanConfig(); loadUmwaelzConfig(); loadDruckSensorConfigForm(); loadFanConfig(); loadLueftmodulConfig(); rs485OtaStartPolling();
+            updateCo2Status(); updateHumidStatus(); updateHeizStatus(); updateFanStatus(); updateDwcStatus(); updateRaumlichtStatus(); updateGehaeuseFanStatus(); updateLueftmodulStatus();
+            loadTankKonfig(); loadZeitplan(); loadCo2Config(); loadHumidConfig(); loadHeizConfig(true); loadDwcConfig(); loadRaumlichtConfig(); loadGehaeuseFanConfig(); loadUmwaelzConfig(); loadDruckSensorConfigForm(); loadFanConfig(); loadLueftmodulConfig(); rs485OtaStartPolling();
             loadWifiConfigForm(); loadLogFileList(); loadRs485LogState(); loadOutputConfig(); loadNotifyConfigForm();
             updateSchedPhase();
             updatePcfUi();
@@ -293,6 +305,7 @@ R"rawliteral(
                 loadZeitplan();
                 loadCo2Config();
                 loadHumidConfig();
+                loadHeizConfig();
                 loadDwcConfig();
                 loadRaumlichtConfig();
                 loadFanConfig();
@@ -626,6 +639,7 @@ R"rawliteral(
                 updateLichtVisibility();
                 updateCo2NodeOptions((d.nodes || []).filter(n => n.type === 3));
                 updateHumidNodeOptions((d.nodes || []).filter(n => n.type === 3));
+                updateHeizNodeOptions((d.nodes || []).filter(n => n.type === 3));
                 updateDwcNodeOptions((d.nodes || []).filter(n => n.type === 3));
                 updateRaumlichtNodeOptions((d.nodes || []).filter(n => n.type === 3));
                 updateEspnowBadges(d.nodes || []);
@@ -1395,6 +1409,95 @@ R"rawliteral(
                     if (rangeEl) { rangeEl.textContent = (d.humid_min / 10).toFixed(1) + ' / ' + (d.humid_max / 10).toFixed(1); rangeEl.style.fontSize = '1.4em'; }
                     if (unitEl) unitEl.textContent = 'Min / Max';
                 }
+            }).catch(() => {});
+        }
+
+        // ===== Zeltheizung (heizctrl.h) =====
+        let heizPendingNodeId = null;
+        function heizL(de, en) { return (typeof currentLang !== 'undefined' && currentLang === 'en') ? en : de; }
+
+        function updateHeizNodeOptions(steckdosenNodes) {
+            const sel = document.getElementById('heizNode');
+            if (!sel) return;
+            const prevValue = sel.value;
+            let html = '<option value="">' + t('noneOption') + '</option>';
+            for (const n of steckdosenNodes) {
+                html += `<option value="${n.id}">Node ${n.id}${n.online ? '' : ' (' + t('offlineSuffix') + ')'}</option>`;
+            }
+            sel.innerHTML = html;
+            if (heizPendingNodeId !== null) {
+                sel.value = String(heizPendingNodeId);
+                heizPendingNodeId = null;
+            } else if (prevValue) {
+                sel.value = prevValue;
+            }
+        }
+
+        function heizCapText(d) {
+            const cap = (Number(d.temp_max) - Number(d.abstand)).toFixed(1);
+            return heizL('Obergrenze: „Temperatur max“ der VPD-Regelung (' + Number(d.temp_max).toFixed(1) + ' °C) – die Heizung regelt höchstens auf ' + cap + ' °C, damit sie nicht gegen die Abluft arbeitet. Sie schaltet aus, sobald das Soll erreicht ist, und frühestens 60 s später wieder ein. Ohne gültige Zelttemperatur bleibt sie aus.',
+                         'Upper limit: "Temperature max" of the VPD control (' + Number(d.temp_max).toFixed(1) + ' °C) – the heater controls to at most ' + cap + ' °C so it does not work against the exhaust. It switches off as soon as the target is reached and back on 60 s later at the earliest. Without a valid tent temperature it stays off.');
+        }
+
+        // Felder nur beim ersten Laden fuellen (sonst wuerden Eingaben ueberschrieben); onlyHint = nur Hinweis neu
+        let heizConfigLoaded = false;
+        function loadHeizConfig(onlyHint) {
+            fetch('/api/heiz').then(r => r.json()).then(d => {
+                const hint = document.getElementById('heizCapHint');
+                if (hint) hint.textContent = heizCapText(d);
+                if (heizConfigLoaded || onlyHint) return;
+                document.getElementById('heizEnabled').checked = d.enabled;
+                document.getElementById('heizRelayBit').value  = d.target_relay_bit;
+                document.getElementById('heizSollTag').value   = (d.soll_tag / 10).toFixed(1);
+                document.getElementById('heizSollNacht').value = (d.soll_nacht / 10).toFixed(1);
+                document.getElementById('heizHyst').value      = (d.hyst / 10).toFixed(1);
+                heizPendingNodeId = d.target_node_id || null;
+                document.getElementById('heizNode').value = heizPendingNodeId !== null ? String(heizPendingNodeId) : '';
+                heizConfigLoaded = true;
+            }).catch(() => {});
+        }
+
+        function saveHeizConfigForm() {
+            const body = {
+                enabled:          document.getElementById('heizEnabled').checked,
+                target_node_id:   parseInt(document.getElementById('heizNode').value) || 0,
+                target_relay_bit: parseInt(document.getElementById('heizRelayBit').value),
+                soll_tag:         Math.round(parseFloat(document.getElementById('heizSollTag').value) * 10),
+                soll_nacht:       Math.round(parseFloat(document.getElementById('heizSollNacht').value) * 10),
+                hyst:             Math.round(parseFloat(document.getElementById('heizHyst').value) * 10),
+            };
+            const st = document.getElementById('heizSaveStatus');
+            fetch('/api/heiz/save', {
+                method: 'POST',
+                headers: {'Content-Type':'application/json'},
+                body: JSON.stringify(body)
+            }).then(r => r.json()).then(d => {
+                st.style.color = d.success ? '#27ae60' : '#dc3545';
+                st.textContent = d.success ? t('saved') : t('error');
+                if (d.success) { setTimeout(()=>st.textContent='',2000); loadHeizConfig(true); updateHeizStatus(); }
+            }).catch(() => { st.style.color='#dc3545'; st.textContent=t('connectionError'); });
+        }
+
+        function updateHeizStatus() {
+            fetch('/api/heiz').then(r => r.json()).then(d => {
+                const card = document.getElementById('heizStatusCard');
+                if (!card) return;
+                card.style.display = d.enabled ? 'block' : 'none';
+                if (!d.enabled) return;
+                const badge = document.getElementById('heizOutputBadge');
+                if (badge) {
+                    if (!d.temp_online) { badge.textContent = heizL('Kein Temperatur-Wert', 'No temperature value'); badge.style.background = '#dc3545'; }
+                    else if (d.target_node_id && d.node_state === -1) { badge.textContent = (d.output_on ? t('on') : t('off')) + ' — ' + t('socketOffline'); badge.style.background = '#dc3545'; }
+                    else if (d.warten) { badge.textContent = heizL('Pause (60 s)', 'Pause (60 s)'); badge.style.background = '#17a2b8'; }
+                    else { badge.textContent = d.output_on ? t('on') : t('off'); badge.style.background = d.output_on ? '#e67e22' : '#6c757d'; }
+                }
+                const nowEl = document.getElementById('heizStatusNow');
+                if (nowEl) nowEl.textContent = d.temp_online ? d.temp_now : '--';
+                const sollEl = document.getElementById('heizStatusSoll');
+                if (sollEl) sollEl.textContent = Number(d.soll).toFixed(1);
+                const unitEl = document.getElementById('heizStatusSollUnit');
+                if (unitEl) unitEl.textContent = '°C ' + heizL('Soll', 'target') + ' ' + (d.light_on ? '☀️' : '🌙') +
+                                                 (d.gedeckelt ? ' (' + heizL('max', 'max') + ')' : '');
             }).catch(() => {});
         }
 
@@ -2889,6 +2992,7 @@ R"rawliteral(
                 updateRs485();
                 updateCo2Status();
                 updateHumidStatus();
+                updateHeizStatus();
                 updateFanStatus();
                 updateFlowMonStatus();
                 updateOutputStatus();
@@ -2903,6 +3007,7 @@ R"rawliteral(
             }
         }, 2000);
         applyLangButtons();
+        applyThemeButton();
         applyOptionTranslations();
         updateData();
         updateVentile();
@@ -2910,6 +3015,7 @@ R"rawliteral(
         updateRs485();
         updateCo2Status();
         updateHumidStatus();
+        updateHeizStatus();
         updateFanStatus();
         updateFlowMonStatus();
         updateManualDoseStatus();

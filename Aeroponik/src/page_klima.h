@@ -542,6 +542,58 @@ R"rawliteral(
                 </div>
             </div>
 
+            <!-- Zeltheizung (heizctrl.h) -->
+            <h3 class="section-heading">🔥 <span class="de">Zeltheizung</span><span class="en">Tent heater</span></h3>
+            <div class="status-box-info">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+                    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                        <span style="font-size:0.9em;"><span class="de">Aktiv</span><span class="en">Active</span></span>
+                        <input type="checkbox" id="heizEnabled" style="width:18px;height:18px;">
+                    </label>
+                </div>
+
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
+                    <div>
+                        <div class="status-label"><span class="de">Steckdose (Node)</span><span class="en">Socket (Node)</span></div>
+                        <select id="heizNode" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
+                            <option value="">— keine —</option>
+                        </select>
+                    </div>
+                    <div>
+                        <div class="status-label"><span class="de">Ausgang</span><span class="en">Output</span></div>
+                        <select id="heizRelayBit" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
+                            <option value="0">R1</option>
+                            <option value="1">R2</option>
+                            <option value="2">R3</option>
+                            <option value="3">R4</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:12px;">
+                    <div>
+                        <div class="status-label">☀️ <span class="de">Soll Licht an (°C)</span><span class="en">Target lights on (°C)</span></div>
+                        <input type="number" id="heizSollTag" min="5" max="35" step="0.1" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
+                    </div>
+                    <div>
+                        <div class="status-label">🌙 <span class="de">Soll Licht aus (°C)</span><span class="en">Target lights off (°C)</span></div>
+                        <input type="number" id="heizSollNacht" min="5" max="35" step="0.1" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
+                    </div>
+                    <div>
+                        <div class="status-label"><span class="de">Hysterese (°C)</span><span class="en">Hysteresis (°C)</span></div>
+                        <input type="number" id="heizHyst" min="0.1" max="5" step="0.1" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
+                    </div>
+                </div>
+                <div id="heizCapHint" style="font-size:0.78em;color:#888;margin-bottom:16px;"></div>
+
+                <div style="display:flex;gap:8px;align-items:center;">
+                    <button onclick="saveHeizConfigForm()"
+                        style="background:#27ae60;color:white;border:none;padding:9px 22px;border-radius:5px;cursor:pointer;font-size:0.95em;">
+                        <span class="de">Speichern</span><span class="en">Save</span></button>
+                    <span id="heizSaveStatus" style="font-size:0.85em;color:#888;"></span>
+                </div>
+            </div>
+
             <!-- Abluftluefter-Steuerung -->
             <h3 class="section-heading">🌀 <span class="de">Abluftlüfter-Steuerung</span><span class="en">Exhaust Fan Control</span></h3>
             <div class="status-box-info">

@@ -28,6 +28,7 @@ Systemdokumentation — Master (ESP32-S3) mit RS485-Geräten und drahtlosen Sens
 - [Analog-Ausgangsmodul](#analog-ausgangsmodul)
 - [CO2-Steuerung](#co2-steuerung)
 - [Luftbefeuchtung-Steuerung](#luftbefeuchtung-steuerung)
+- [Zeltheizung](#zeltheizung)
 - [VPD-Regelung](#vpd-regelung)
 - [Raumlicht & DWC-Timer](#raumlicht--dwc-timer)
 - [Durchflussmesser & Düsen-Überwachung](#durchflussmesser--düsen-überwachung)
@@ -69,6 +70,8 @@ Die RS485-Geräte sind fest verdrahtet und werden zyklisch abgefragt — siehe [
 **WLAN-Überwachung:** Bricht die WLAN-Verbindung ab und baut der ESP32 sie nicht innerhalb von 30 s selbst wieder auf, verbindet der Master einmal neu; klappt das 60 s lang nicht, startet er neu. Ohne WLAN fällt auch ESP-NOW aus (gleiches Funkmodul, Steckdosen schalten nicht mehr). Gemeldet wird das (Alarm *Verbindungsausfall*) nach dem Wiederverbinden bzw. nach dem Neustart, mit Dauer und Grundcode.
 
 LAN (W5500 via SPI2) und WiFi laufen gleichzeitig. Das Webinterface auf Port 80 ist auf beiden Interfaces ohne Codeänderungen erreichbar.
+
+Oben rechts im Webinterface lässt sich die Sprache (DE/EN) und seit FW 1.27.1 **Hell/Dunkel** (🌙/☀️) umschalten. Beides wird im jeweiligen Browser gespeichert; ohne gespeicherte Wahl folgt das Farbschema der Systemeinstellung des Geräts.
 
 ### ESP-NOW-Protokoll
 
@@ -292,6 +295,7 @@ Drei unabhängig voneinander aktivierbare Kanäle — CallMeBot ist erfahrungsge
 | Behälter fast leer | Vorratsbehälter-Füllstand unter `tank_min_prozent` |
 | Zeltlüfter-Drehzahl | Ist-Drehzahl weicht mindestens 3 Minuten am Stück vom Erwartungswert ab (Anlauf/Modul-Neustart lösen keinen Alarm aus), siehe [Lueftermodul](#lueftermodul) |
 | Düsen-Durchfluss | Soll/Ist-Abweichung je Behälter, siehe [Düsen-Überwachung](#durchflussmesser--düsen-überwachung) |
+| Verbindungsausfall | WLAN-Ausfall ab 30 s (gemeldet nach dem Wiederverbinden), ESP-NOW-Gerät länger als 2 min offline (außer dem EC/pH-Handmessgerät), **RS485-Modul** (Zeltsensor 0x20, Multimodul 0x51, Lichtx4 0x40, MARS-Abluftlüfter, Analogmodul 0x50) antwortet länger als 2 min nicht (seit FW 1.26.4). Ein RS485-Modul gilt als erwartet, wenn es laut Konfiguration vorhanden ist oder seit dem Start schon einmal geantwortet hat |
 
 Jeder Kanal hat ein eigenes Rate-Limit (30 s) gegen versehentliches Zuspammen; ein eigener Test-Button pro Kanal in der Konfiguration verifiziert die Zugangsdaten unabhängig von den anderen.
 
@@ -494,6 +498,8 @@ Ein Multimodul kann also je nach Bestückung ein reines Lüftermodul, ein Lüfte
 
 Das Multimodul lässt sich im eingebauten Zustand über den RS485-Bus aktualisieren: Weboberfläche → System → **Modul-Update (RS485)** (Modul „Multimodul“ wählen), Datei `Multimodul/.pio/build/waveshare_rp2040_zero/firmware.bin` (nicht `.uf2`). Die Update-Funktion muss dafür einmalig per USB aufgespielt sein (ab Firmware 1.1.0).
 
+**Watchdog (ab Firmware 1.3.5):** Hängt die Firmware länger als 8 s, startet der RP2040 selbst neu. Der Master erkennt das an der neuen Boot-ID und schreibt die Lüfter-Sollwerte neu. Auslöser war ein Hänger am 29.11.2026 nach einem USB-Abbruch: 2,5 h lang keine RS485-Antwort, erst Stromlos-Machen half. Im USB-Log steht danach `[BOOT] Reset-Ursache: Watchdog`.
+
 Ablauf: Der Master puffert die Datei im PSRAM, berechnet die MD5 und überträgt sie in Blöcken zu 200 Byte über einen eigenen Funktionscode `0x41` an Adresse `0x51` (Protokoll: `Multimodul/src/fw_update.h`). Das normale Polling pausiert währenddessen. Das Multimodul schreibt das Image zunächst als Datei in sein LittleFS (`board_build.filesystem_size = 0.5m`), prüft die MD5 und merkt es erst dann für den OTA-Bootloader vor, der es beim Neustart übernimmt. Danach fragt der Master die neue Version ab; die Lüfter- und Analog-Sollwerte werden über die Boot-ID wie nach jedem Neustart automatisch neu geschrieben.
 
 Sicherungen: Bricht die Übertragung ab (Timeout nach 5 Wiederholungen, Abbrechen-Button, Master-Neustart), bleibt die laufende Firmware unangetastet. Verlorene Antworten führen nicht zu doppelt geschriebenen Blöcken — der Slave meldet immer den nächsten erwarteten Offset. Der Master lehnt ESP32- und `.uf2`-Dateien ab, und das Multimodul vergleicht den ersten Block (boot2) mit seinem eigenen Flash, sodass keine Firmware für ein anderes Board geflasht wird. Die Firmware-Version (`FW_VERSION_*` in `fw_update.h`) sollte bei jedem Update erhöht werden, sonst meldet die Oberfläche einen Hinweis.
@@ -584,6 +590,24 @@ Auf der Startseite erscheint eine Status-Karte nur, wenn die Funktion aktiviert 
 `enabled` · `target_node_id` · `target_relay_bit` · `humid_min` (Standard 50,0 %) · `humid_max` (Standard 65,0 %) — intern als %×10 ohne Float im EEPROM abgelegt, im UI als normale Prozentzahl mit einer Nachkommastelle.
 
 Eigene Status-Karte auf der Startseite, nur sichtbar wenn aktiviert.
+
+### Zeltheizung
+
+Seit FW 1.27.0 (`heizctrl.cpp`). Schaltet — wie die [Luftbefeuchtung](#luftbefeuchtung-steuerung) — genau einen Ausgang eines ESP-NOW-Steckdosen-Nodes, Regelgröße ist die Zelttemperatur des RS485-Multisensors.
+
+#### Logik
+
+- Solltemperatur je nach Lichtstatus: **Soll Licht an** bzw. **Soll Licht aus** (Sonnenauf-/-untergang zählt wie beim Zeitplan als Licht an)
+- Obergrenze: „Temperatur max“ der [VPD-Regelung](#vpd-regelung) minus 0,5 °C. Ab „Temperatur max“ fährt die VPD-Regelung die Abluft hoch, die Heizung bleibt deshalb darunter und arbeitet nicht gegen den Lüfter. Liegt ein Soll höher, wird es gedeckelt (Startseite zeigt „max“)
+- Temperatur ≤ Soll − Hysterese → Relais **EIN**, Temperatur ≥ Soll → **AUS** (sofort), dazwischen bleibt der Zustand
+- Nach dem Ausschalten frühestens nach 60 s wieder ein (Badge „Pause (60 s)“)
+- Keine gültige Zelttemperatur → **AUS**. Beim Deaktivieren und beim Wechsel von Steckdose/Ausgang wird der bisherige Ausgang ausgeschaltet
+
+#### Konfiguration (eigener EEPROM-Block ab 610, Magic 0x48)
+
+`enabled` · `target_node_id` · `target_relay_bit` · `soll_tag` (Standard 22,0 °C) · `soll_nacht` (Standard 19,0 °C) · `hyst` (Standard 0,5 °C) — intern als Zehntel °C. API: `GET /api/heiz`, `POST /api/heiz/save`.
+
+Eigene Status-Karte auf der Startseite, nur sichtbar wenn aktiviert. Fällt die Steckdose aus, meldet der Verbindungsalarm „…, Heizung“. Im Tageslog stehen `HeizAusgang` (Wunsch der Regelung) und `HeizSteckdose` (Rückmeldung der Steckdose); die Auswertung kann `Heizung` im Aktoren-Diagramm einblenden.
 
 ### VPD-Regelung
 
@@ -707,6 +731,7 @@ Eine CSV-Datei pro Tag (`/JJJJ-MM-TT.csv`) auf der MicroSD-Karte, Schreibinterva
 | `VPD_Blatt_kPa`, `VPD_Soll_min`, `VPD_Soll_max` | [VPD-Regelung](#vpd-regelung): geregelter Blatt-VPD und aktueller (ggf. gerade wandernder) Zielbereich; leer, wenn die Regelung aus ist (seit FW 1.21.0) |
 | `EC_Naehr_uS`, `EC_Rueck_uS`, `EC_CalMag_uS`, `EC_Roh_uS`, `EC_VE_uS` (je mit `…_Temp_C`) | Messungen vom EC-Handmessgerät je Kategorie (EC bei 25 °C und Messtemperatur), nur in der Zeile direkt nach der Messung |
 | `pH_Naehr`, `pH_Rueck`, `pH_CalMag`, `pH_Roh`, `pH_VE` | pH-Wert derselben Messung, nur vom EC/pH-Meter (leer ohne pH-Sonde oder bei ungültigem Wert; seit FW 1.26.2) |
+| `HeizAusgang` / `HeizSteckdose` | [Zeltheizung](#zeltheizung): Wunsch der Regelung (0/1) und von der Steckdose zurückgemeldeter Zustand (leer = Steckdose offline oder Heizung deaktiviert; seit FW 1.27.0) |
 
 > **Automatische Migration:** Trifft die Firmware beim Schreiben auf eine bereits vorhandene Tagesdatei mit dem alten, kürzeren Spaltenformat (vor dieser Erweiterung), wird diese zu `_alt.csv` umbenannt (Daten bleiben erhalten) und eine neue Datei mit vollständigem Header begonnen — kein Vermischen unterschiedlicher Spaltenzahlen in einer Datei.
 
@@ -715,7 +740,7 @@ Eine CSV-Datei pro Tag (`/JJJJ-MM-TT.csv`) auf der MicroSD-Karte, Schreibinterva
 | Datei | Inhalt |
 |---|---|
 | `EC-Messungen.csv` | alle Messungen vom EC-Handmessgerät, tagesübergreifend: `Datum,Zeit,Kategorie,EC25_uS,EC25_mS,Temp_C,EC_roh_uS,Hinweis,pH,Notiz` (Spalten `pH` und `Notiz` seit FW 1.26.2 bzw. 1.26.3, vorhandene Dateien bekommen sie automatisch; `Hinweis` ggf. „pH unkalibriert“). Die Auswertung zeigt pH in den Karten und der Tabelle, nicht auf der Startseite. `Notiz` trägt man in der Tabelle der Auswertung mit ✎ ein (Kommas werden zu Semikolons) |
-| `Ruecklauf.csv` | ein abgeschlossener Pumpzyklus des Füllstand-Moduls je Zeile: `Datum,Zeit,Dauer_s,BisMIN_s,Art,Volumen_ml` |
+| `Ruecklauf.csv` | ein abgeschlossener Pumpzyklus des Füllstand-Moduls je Zeile: `Datum,Zeit,Dauer_s,BisMIN_s,Art,Volumen_ml`. Ein per Laufzeitalarm abgeschalteter Zyklus (`alarm`) kommt seit Füllstand-FW 1.2.1 mit vollem Volumen und zählt in der Auswertung als Zyklus |
 
 #### Download & Löschen (Konfiguration → Daten-Log)
 
@@ -856,6 +881,7 @@ System documentation — master (ESP32-S3) with RS485 devices and wireless senso
 - [Analog Output Module](#analog-output-module)
 - [CO2 Control](#co2-control)
 - [Humidity Control](#humidity-control)
+- [Tent Heater](#tent-heater)
 - [VPD Control](#vpd-control)
 - [Room Light & DWC Timer](#room-light--dwc-timer)
 - [Flow Sensor & Nozzle Monitoring](#flow-sensor--nozzle-monitoring)
@@ -897,6 +923,8 @@ The RS485 devices are hard-wired and polled cyclically — see [RS485 Bus](#rs48
 **WiFi watchdog:** if the WiFi connection drops and the ESP32 does not restore it by itself within 30 s, the master reconnects once; if that does not work within 60 s, it restarts. Without WiFi, ESP-NOW is down as well (same radio, sockets no longer switch). This is reported (alert *Connection loss*) after reconnecting or after the restart, with duration and reason code.
 
 LAN (W5500 via SPI2) and WiFi run simultaneously. The web interface on port 80 is reachable on both interfaces with no code changes.
+
+Top right in the web interface you can switch the language (DE/EN) and, since FW 1.27.1, **light/dark** (🌙/☀️). Both are stored in the respective browser; without a stored choice the colour scheme follows the device's system setting.
 
 ### ESP-NOW Protocol
 
@@ -1120,6 +1148,7 @@ Three independently enabled channels — CallMeBot tends to be unreliable at tim
 | Reservoir nearly empty | Reservoir fill level below `tank_min_prozent` |
 | Tent fan RPM | Actual RPM deviates from the expected value for at least 3 minutes in a row (spin-up/module restart do not trigger an alarm), see [Lueftermodul](#lueftermodul-1) |
 | Nozzle flow | Target/actual deviation per reservoir, see [Nozzle Monitoring](#flow-sensor--nozzle-monitoring) |
+| Connection loss | WiFi outage of 30 s or more (reported after reconnecting), ESP-NOW device offline for more than 2 min (except the EC/pH handheld meter), **RS485 module** (tent sensor 0x20, Multimodul 0x51, Lichtx4 0x40, MARS exhaust fan, analog module 0x50) not answering for more than 2 min (since FW 1.26.4). An RS485 module counts as expected if the configuration includes it or it has answered at least once since boot |
 
 Each channel has its own rate limit (30 s) against accidental spamming; a dedicated test button per channel in the configuration verifies its credentials independently of the others.
 
@@ -1322,6 +1351,8 @@ Depending on what's populated, a Multimodul can therefore be a plain fan module,
 
 The Multimodul can be updated in place over the RS485 bus: web interface → System → **Module Update (RS485)** (select "Multimodul"), file `Multimodul/.pio/build/waveshare_rp2040_zero/firmware.bin` (not `.uf2`). The update function must have been flashed once via USB for this (firmware 1.1.0 or later).
 
+**Watchdog (firmware 1.3.5 or later):** if the firmware hangs for more than 8 s, the RP2040 restarts itself. The master notices the new boot ID and rewrites the fan setpoints. It was added after a hang on 2026-11-29 following a USB dropout: no RS485 reply for 2.5 h, only a power cycle helped. The USB log then shows `[BOOT] Reset-Ursache: Watchdog`.
+
 Flow: the master buffers the file in PSRAM, computes its MD5, and transfers it in 200-byte blocks via a dedicated function code `0x41` to address `0x51` (protocol: `Multimodul/src/fw_update.h`). Normal polling is paused meanwhile. The Multimodul first writes the image as a file into its LittleFS (`board_build.filesystem_size = 0.5m`), verifies the MD5, and only then stages it for the OTA bootloader, which applies it on restart. Afterwards the master queries the new version; fan and analog setpoints are rewritten automatically via the boot ID, as after any restart.
 
 Safeguards: if the transfer is interrupted (timeout after 5 retries, abort button, master restart), the running firmware stays untouched. Lost responses don't cause blocks to be written twice — the slave always reports the next expected offset. The master rejects ESP32 and `.uf2` files, and the Multimodul compares the first block (boot2) against its own flash, so firmware for a different board can't be flashed. The firmware version (`FW_VERSION_*` in `fw_update.h`) should be bumped with every update, otherwise the UI shows a notice.
@@ -1412,6 +1443,24 @@ Exactly the same hysteresis logic as [CO2 Control](#co2-control), just using ten
 `enabled` · `target_node_id` · `target_relay_bit` · `humid_min` (default 50.0 %) · `humid_max` (default 65.0 %) — stored internally as %×10 without a float in EEPROM, shown in the UI as a normal percentage with one decimal.
 
 Own status card on the home page, visible only when enabled.
+
+### Tent Heater
+
+Since FW 1.27.0 (`heizctrl.cpp`). Like [humidity control](#humidity-control) it switches exactly one output of an ESP-NOW socket node; the controlled variable is the tent temperature from the RS485 multisensor.
+
+#### Logic
+
+- Target temperature depends on the light state: **target lights on** or **target lights off** (sunrise/sunset count as lights on, as in the schedule)
+- Upper limit: "Temperature max" of the [VPD control](#vpd-control) minus 0.5 °C. Above "Temperature max" the VPD control ramps up the exhaust, so the heater stays below it and does not work against the fan. A higher target is capped (home page shows "max")
+- Temperature ≤ target − hysteresis → relay **ON**, temperature ≥ target → **OFF** (immediately), in between the state is kept
+- After switching off, back on after 60 s at the earliest (badge "Pause (60 s)")
+- No valid tent temperature → **OFF**. When disabling or changing socket/output, the previous output is switched off
+
+#### Configuration (own EEPROM block from 610, magic 0x48)
+
+`enabled` · `target_node_id` · `target_relay_bit` · `soll_tag` (default 22.0 °C) · `soll_nacht` (default 19.0 °C) · `hyst` (default 0.5 °C) — stored as tenths of °C. API: `GET /api/heiz`, `POST /api/heiz/save`.
+
+Own status card on the home page, only visible when enabled. If the socket goes offline, the connection alarm reports "…, Heizung". The daily log contains `HeizAusgang` (what the control wants) and `HeizSteckdose` (state reported by the socket); the analysis can show `Heater` in the actuator chart.
 
 ### VPD Control
 
@@ -1535,6 +1584,7 @@ One CSV file per day (`/YYYY-MM-DD.csv`) on the MicroSD card, write interval **1
 | `VPD_Blatt_kPa`, `VPD_Soll_min`, `VPD_Soll_max` | [VPD control](#vpd-control): controlled leaf VPD and current (possibly moving) target range; empty when the control is off (since FW 1.21.0) |
 | `EC_Naehr_uS`, `EC_Rueck_uS`, `EC_CalMag_uS`, `EC_Roh_uS`, `EC_VE_uS` (each with `…_Temp_C`) | Measurements from the EC handheld meter per category (EC at 25 °C and measuring temperature), only in the row right after the measurement |
 | `pH_Naehr`, `pH_Rueck`, `pH_CalMag`, `pH_Roh`, `pH_VE` | pH of the same measurement, EC/pH meter only (empty without pH probe or with an invalid value; since FW 1.26.2) |
+| `HeizAusgang` / `HeizSteckdose` | [Tent heater](#tent-heater): what the control wants (0/1) and the state reported back by the socket (empty = socket offline or heater disabled; since FW 1.27.0) |
 
 > **Automatic migration:** If the firmware encounters an existing daily file with the old, shorter column format (prior to this extension) when writing, it renames it to `_alt.csv` (data is preserved) and starts a new file with the full header — no mixing of different column counts within one file.
 
@@ -1543,7 +1593,7 @@ One CSV file per day (`/YYYY-MM-DD.csv`) on the MicroSD card, write interval **1
 | File | Content |
 |---|---|
 | `EC-Messungen.csv` | all measurements from the EC handheld meter, across days: `Datum,Zeit,Kategorie,EC25_uS,EC25_mS,Temp_C,EC_roh_uS,Hinweis,pH,Notiz` (columns `pH` and `Notiz` since FW 1.26.2 and 1.26.3, existing files get them automatically; `Hinweis` may say "pH unkalibriert"). The analysis page shows pH in the cards and the table, not on the home page. `Notiz` is entered in the analysis table with ✎ (commas become semicolons) |
-| `Ruecklauf.csv` | one completed pump cycle of the level module per row: `Datum,Zeit,Dauer_s,BisMIN_s,Art,Volumen_ml` |
+| `Ruecklauf.csv` | one completed pump cycle of the level module per row: `Datum,Zeit,Dauer_s,BisMIN_s,Art,Volumen_ml`. A cycle stopped by the runtime alarm (`alarm`) is reported with the full volume since level-module FW 1.2.1 and counts as a cycle in the analysis |
 
 #### Download & Delete (Configuration → Data Log)
 

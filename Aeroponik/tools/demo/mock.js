@@ -34,6 +34,7 @@
         fan: { mode: 2, manual_percent: 30, min_speed: 15, max_speed: 80, hum_min: 55, hum_max: 70,
                temp_min: 24, temp_max: 27, enabled: true, temp_mode: 0, temp_cap_diff: 0 },
         humid: { enabled: true, target_node_id: 21, target_relay_bit: 1, humid_min: 55, humid_max: 65 },
+        heiz: { enabled: true, target_node_id: 21, target_relay_bit: 3, soll_tag: 220, soll_nacht: 190, hyst: 5 },
         co2: { enabled: false, target_node_id: 21, target_relay_bit: 2, co2_min: 800, co2_max: 1100 },
         dwc: { enabled: false, target_node_id: 21, target_relay_bit: 3, on_min: 15, off_min: 15 },
         raumlicht: { target_node_id: 22, target_relay_bit: 0, on: false },
@@ -107,6 +108,8 @@
                                                              : tentH < cfg.humid.humid_min;
         tentH = r1(tentH + (humidOn ? 0.6 : -0.3));
         tentT = r1(tentT);
+        const heizSoll = Math.min((lightOn ? cfg.heiz.soll_tag : cfg.heiz.soll_nacht) / 10, cfg.vpd.temp_max - 0.5);
+        const heizOn = cfg.heiz.enabled && tentT < heizSoll - 0.2;
         // Luefter: steigt mit Temperatur oberhalb temp_max-1
         const tm = cfg.vpd.temp_max, f = cfg.fan;
         let fanPct = f.min_speed + (lightOn ? 10 : 0);
@@ -120,7 +123,7 @@
         return {
             ts, min, L, lightOn, mask: lightMask(L), roomT: r1(roomT), roomH: r1(roomH), tentT, tentH, co2, ppfd,
             vpdAir: r2(vpd(tentT, tentH, 0)), vpdLeaf: r2(vpd(tentT, tentH, off)), band: vb,
-            fanPct, fanRpm: Math.round(fanPct * 23.5 + 40 * noise(tMin, 9, 10)), humidOn,
+            fanPct, fanRpm: Math.round(fanPct * 23.5 + 40 * noise(tMin, 9, 10)), humidOn, heizOn, heizSoll,
             tempVorrat: r1(19.4 + 0.8 * heat + 0.2 * noise(tMin, 10, 300)),
             tempPflanze: r1(21.0 + 2.4 * heat + 0.3 * noise(tMin, 11, 200)),
             tempInnen: r1(33 + 6 * heat + noise(tMin, 12, 60)),
@@ -163,7 +166,7 @@
         'ImpulseBehaelter1,DauerBehaelter1_s,ImpulseBehaelter2,DauerBehaelter2_s,' +
         'ImpulseBehaelter3,DauerBehaelter3_s,ImpulseBehaelter4,DauerBehaelter4_s,Laufzeit_min,NeustartGrund,Lichtx4Starts,Lichtx4Grund,Netzaussetzer,NetzaussetzerMax_ms,' +
         'CO2Steckdose,HumidSteckdose,WLAN_dBm,WLAN_Abbrueche,EspNow_online,HeapMin_kB,' +
-        'MS2_Abfragen,MS2_Timeouts,VPD_Blatt_kPa,VPD_Soll_min,VPD_Soll_max';
+        'MS2_Abfragen,MS2_Timeouts,VPD_Blatt_kPa,VPD_Soll_min,VPD_Soll_max,HeizAusgang,HeizSteckdose';
     const LOG_DAYS = 14;
     function dayName(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
     function logFiles() {
@@ -245,7 +248,7 @@
                 s.mask, s.fanPct, s.fanRpm, 0, s.humidOn ? 1 : 0,
                 ...fl.flat(), Math.floor((ts - BOOT) / 60000), '', 1, '', 0, 0,
                 '', s.humidOn ? 1 : 0, -58 - Math.round(4 * hash(ts)), 0, '3/3', 142,
-                60, 0, s.vpdLeaf.toFixed(2), s.band[0].toFixed(2), s.band[1].toFixed(2)].join(','));
+                60, 0, s.vpdLeaf.toFixed(2), s.band[0].toFixed(2), s.band[1].toFixed(2), s.heizOn ? 1 : 0, s.heizOn ? 1 : 0].join(','));
         }
         const txt = rows.join('\n') + '\n';
         if (!isToday) csvCache[name] = txt;
@@ -262,6 +265,8 @@
         const n21 = nodes.find(n => n.id === 21);
         const bit = cfg.humid.target_relay_bit;
         if (cfg.humid.enabled) n21.relay_mask = s.humidOn ? (n21.relay_mask | (1 << bit)) : (n21.relay_mask & ~(1 << bit));
+        const hb = cfg.heiz.target_relay_bit;
+        if (cfg.heiz.enabled) n21.relay_mask = s.heizOn ? (n21.relay_mask | (1 << hb)) : (n21.relay_mask & ~(1 << hb));
         const n22 = nodes.find(n => n.id === 22);
         n22.relay_mask = cfg.raumlicht.on ? 1 : 0;
     }
@@ -327,6 +332,11 @@
             node_state: relay(cfg.humid.target_node_id, cfg.humid.target_relay_bit), humid_online: true, humid_now: s.tentH,
             vpd: cfg.vpd.enabled && cfg.vpd.use_humid, pulse_pause: cfg.vpd.enabled && cfg.vpd.use_humid && !s.humidOn && s.lightOn,
             vpd_min: s.band[0], vpd_max: s.band[1] }),
+        '/api/heiz': s => Object.assign({}, cfg.heiz, { output_on: s.heizOn, warten: false,
+            node_state: relay(cfg.heiz.target_node_id, cfg.heiz.target_relay_bit), temp_online: true, temp_now: s.tentT,
+            light_on: s.lightOn, soll: s.heizSoll.toFixed(1),
+            gedeckelt: (s.lightOn ? cfg.heiz.soll_tag : cfg.heiz.soll_nacht) / 10 > cfg.vpd.temp_max - 0.5,
+            temp_max: cfg.vpd.temp_max.toFixed(1), abstand: '0.5' }),
         '/api/vpd': s => {
             const v = cfg.vpd, lo = s.band[0], hi = s.band[1];
             let reasons = s.vpdLeaf < lo ? 0x04 : s.vpdLeaf > hi ? 0x08 : 0x02;
@@ -369,7 +379,7 @@
     }
 
     // ---------------- POST-Handler ----------------
-    const SAVE = { '/api/scheduler/save': 'scheduler', '/api/vpd/save': 'vpd', '/api/fan/save': 'fan', '/api/humid/save': 'humid',
+    const SAVE = { '/api/scheduler/save': 'scheduler', '/api/vpd/save': 'vpd', '/api/fan/save': 'fan', '/api/humid/save': 'humid', '/api/heiz/save': 'heiz',
         '/api/co2/save': 'co2', '/api/dwc/save': 'dwc', '/api/raumlicht/save': 'raumlicht', '/api/gehaeuse/save': 'gehaeuse',
         '/api/lueftmodul/save': 'lueftmodul', '/api/umwaelz/save': 'umwaelz', '/api/drucksensor/save': 'drucksensor',
         '/api/output/save': 'output', '/api/tank/config': 'tank', '/api/flowmon/save': 'flowmon', '/api/notify/save': 'notify',

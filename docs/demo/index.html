@@ -2,7 +2,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-    <script>window.DEMO_FW = '1.26.3';</script>
+    <script>window.DEMO_FW = '1.27.1';</script>
     <script>
 // mock.js - Demo-Modus fuer die Aeroponik-Weboberflaeche (GitHub Pages)
 // Ersetzt window.fetch fuer alle /api/...-Aufrufe durch eine Simulation im Browser.
@@ -40,6 +40,7 @@
         fan: { mode: 2, manual_percent: 30, min_speed: 15, max_speed: 80, hum_min: 55, hum_max: 70,
                temp_min: 24, temp_max: 27, enabled: true, temp_mode: 0, temp_cap_diff: 0 },
         humid: { enabled: true, target_node_id: 21, target_relay_bit: 1, humid_min: 55, humid_max: 65 },
+        heiz: { enabled: true, target_node_id: 21, target_relay_bit: 3, soll_tag: 220, soll_nacht: 190, hyst: 5 },
         co2: { enabled: false, target_node_id: 21, target_relay_bit: 2, co2_min: 800, co2_max: 1100 },
         dwc: { enabled: false, target_node_id: 21, target_relay_bit: 3, on_min: 15, off_min: 15 },
         raumlicht: { target_node_id: 22, target_relay_bit: 0, on: false },
@@ -113,6 +114,8 @@
                                                              : tentH < cfg.humid.humid_min;
         tentH = r1(tentH + (humidOn ? 0.6 : -0.3));
         tentT = r1(tentT);
+        const heizSoll = Math.min((lightOn ? cfg.heiz.soll_tag : cfg.heiz.soll_nacht) / 10, cfg.vpd.temp_max - 0.5);
+        const heizOn = cfg.heiz.enabled && tentT < heizSoll - 0.2;
         // Luefter: steigt mit Temperatur oberhalb temp_max-1
         const tm = cfg.vpd.temp_max, f = cfg.fan;
         let fanPct = f.min_speed + (lightOn ? 10 : 0);
@@ -126,7 +129,7 @@
         return {
             ts, min, L, lightOn, mask: lightMask(L), roomT: r1(roomT), roomH: r1(roomH), tentT, tentH, co2, ppfd,
             vpdAir: r2(vpd(tentT, tentH, 0)), vpdLeaf: r2(vpd(tentT, tentH, off)), band: vb,
-            fanPct, fanRpm: Math.round(fanPct * 23.5 + 40 * noise(tMin, 9, 10)), humidOn,
+            fanPct, fanRpm: Math.round(fanPct * 23.5 + 40 * noise(tMin, 9, 10)), humidOn, heizOn, heizSoll,
             tempVorrat: r1(19.4 + 0.8 * heat + 0.2 * noise(tMin, 10, 300)),
             tempPflanze: r1(21.0 + 2.4 * heat + 0.3 * noise(tMin, 11, 200)),
             tempInnen: r1(33 + 6 * heat + noise(tMin, 12, 60)),
@@ -169,7 +172,7 @@
         'ImpulseBehaelter1,DauerBehaelter1_s,ImpulseBehaelter2,DauerBehaelter2_s,' +
         'ImpulseBehaelter3,DauerBehaelter3_s,ImpulseBehaelter4,DauerBehaelter4_s,Laufzeit_min,NeustartGrund,Lichtx4Starts,Lichtx4Grund,Netzaussetzer,NetzaussetzerMax_ms,' +
         'CO2Steckdose,HumidSteckdose,WLAN_dBm,WLAN_Abbrueche,EspNow_online,HeapMin_kB,' +
-        'MS2_Abfragen,MS2_Timeouts,VPD_Blatt_kPa,VPD_Soll_min,VPD_Soll_max';
+        'MS2_Abfragen,MS2_Timeouts,VPD_Blatt_kPa,VPD_Soll_min,VPD_Soll_max,HeizAusgang,HeizSteckdose';
     const LOG_DAYS = 14;
     function dayName(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
     function logFiles() {
@@ -251,7 +254,7 @@
                 s.mask, s.fanPct, s.fanRpm, 0, s.humidOn ? 1 : 0,
                 ...fl.flat(), Math.floor((ts - BOOT) / 60000), '', 1, '', 0, 0,
                 '', s.humidOn ? 1 : 0, -58 - Math.round(4 * hash(ts)), 0, '3/3', 142,
-                60, 0, s.vpdLeaf.toFixed(2), s.band[0].toFixed(2), s.band[1].toFixed(2)].join(','));
+                60, 0, s.vpdLeaf.toFixed(2), s.band[0].toFixed(2), s.band[1].toFixed(2), s.heizOn ? 1 : 0, s.heizOn ? 1 : 0].join(','));
         }
         const txt = rows.join('\n') + '\n';
         if (!isToday) csvCache[name] = txt;
@@ -268,6 +271,8 @@
         const n21 = nodes.find(n => n.id === 21);
         const bit = cfg.humid.target_relay_bit;
         if (cfg.humid.enabled) n21.relay_mask = s.humidOn ? (n21.relay_mask | (1 << bit)) : (n21.relay_mask & ~(1 << bit));
+        const hb = cfg.heiz.target_relay_bit;
+        if (cfg.heiz.enabled) n21.relay_mask = s.heizOn ? (n21.relay_mask | (1 << hb)) : (n21.relay_mask & ~(1 << hb));
         const n22 = nodes.find(n => n.id === 22);
         n22.relay_mask = cfg.raumlicht.on ? 1 : 0;
     }
@@ -333,6 +338,11 @@
             node_state: relay(cfg.humid.target_node_id, cfg.humid.target_relay_bit), humid_online: true, humid_now: s.tentH,
             vpd: cfg.vpd.enabled && cfg.vpd.use_humid, pulse_pause: cfg.vpd.enabled && cfg.vpd.use_humid && !s.humidOn && s.lightOn,
             vpd_min: s.band[0], vpd_max: s.band[1] }),
+        '/api/heiz': s => Object.assign({}, cfg.heiz, { output_on: s.heizOn, warten: false,
+            node_state: relay(cfg.heiz.target_node_id, cfg.heiz.target_relay_bit), temp_online: true, temp_now: s.tentT,
+            light_on: s.lightOn, soll: s.heizSoll.toFixed(1),
+            gedeckelt: (s.lightOn ? cfg.heiz.soll_tag : cfg.heiz.soll_nacht) / 10 > cfg.vpd.temp_max - 0.5,
+            temp_max: cfg.vpd.temp_max.toFixed(1), abstand: '0.5' }),
         '/api/vpd': s => {
             const v = cfg.vpd, lo = s.band[0], hi = s.band[1];
             let reasons = s.vpdLeaf < lo ? 0x04 : s.vpdLeaf > hi ? 0x08 : 0x02;
@@ -375,7 +385,7 @@
     }
 
     // ---------------- POST-Handler ----------------
-    const SAVE = { '/api/scheduler/save': 'scheduler', '/api/vpd/save': 'vpd', '/api/fan/save': 'fan', '/api/humid/save': 'humid',
+    const SAVE = { '/api/scheduler/save': 'scheduler', '/api/vpd/save': 'vpd', '/api/fan/save': 'fan', '/api/humid/save': 'humid', '/api/heiz/save': 'heiz',
         '/api/co2/save': 'co2', '/api/dwc/save': 'dwc', '/api/raumlicht/save': 'raumlicht', '/api/gehaeuse/save': 'gehaeuse',
         '/api/lueftmodul/save': 'lueftmodul', '/api/umwaelz/save': 'umwaelz', '/api/drucksensor/save': 'drucksensor',
         '/api/output/save': 'output', '/api/tank/config': 'tank', '/api/flowmon/save': 'flowmon', '/api/notify/save': 'notify',
@@ -677,12 +687,375 @@
             padding: 3px 9px; border-radius: 3px; cursor: pointer;
         }
         .lang-btn.active { background: #27ae60; color: #fff; }
+        .theme-btn {
+            font: inherit; font-size: 14px; line-height: 1; cursor: pointer;
+            background: #f8f9fa; border: 1px solid #ddd; border-radius: 5px; padding: 4px 8px;
+        }
+        html[data-theme="dark"] .theme-btn { background: #252a31; border-color: #3a4049; }
+
+        /* ===== Dark Mode (Umschalter oben rechts, gespeichert im Browser) ===== */
+        html[data-theme="dark"] { color-scheme: dark; }
+        html[data-theme="dark"] body { background-color: #121417; color: #dfe3e8; }
+        html[data-theme="dark"] .container { background-color: #1c1f24; box-shadow: 0 4px 10px rgba(0,0,0,0.5); }
+        html[data-theme="dark"] h1, html[data-theme="dark"] h3 { color: #e8ecf0; }
+        html[data-theme="dark"] .sensor-box { background-color: #1f3a2b; }
+        html[data-theme="dark"] .sensor-box.main { background-color: #1d4430; }
+        html[data-theme="dark"] .sensor-value { color: #e8ecf0; }
+        html[data-theme="dark"] .sensor-value.main { color: #4cd787; }
+        html[data-theme="dark"] .sensor-unit { color: #9aa3ac; }
+        html[data-theme="dark"] .control-section,
+        html[data-theme="dark"] .status-box-info,
+        html[data-theme="dark"] .system-info { background-color: #252a31; }
+        html[data-theme="dark"] .system-value { background-color: #2b3038; }
+        html[data-theme="dark"] .status-label { color: #9aa3ac; }
+        html[data-theme="dark"] .sys-label { color: #c3c9d1; }
+        html[data-theme="dark"] .status-on  { background-color: #1f3a2b; color: #8fd19e; border-color: #2d5a3d; }
+        html[data-theme="dark"] .status-off,
+        html[data-theme="dark"] .warning    { background-color: #3d2226; color: #f1a7ae; }
+        html[data-theme="dark"] .status-off { border-color: #6b2f36; }
+        html[data-theme="dark"] .update-section { background-color: #3a3220; }
+        html[data-theme="dark"] .progress-bar { background-color: #343a42; }
+        html[data-theme="dark"] .tabs { border-bottom-color: #3a4049; }
+        html[data-theme="dark"] .tab { background-color: #252a31; color: #c3c9d1; }
+        html[data-theme="dark"] .tab.active { background-color: #1c1f24; color: #e8ecf0; }
+        html[data-theme="dark"] .lang-toggle { background: #252a31; border-color: #3a4049; }
+        html[data-theme="dark"] .lang-btn { color: #9aa3ac; }
+        html[data-theme="dark"] .lang-btn.active { background: #27ae60; color: #fff; }
+        html[data-theme="dark"] .file-input { border-color: #3a4049; }
+        html[data-theme="dark"] input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),
+        html[data-theme="dark"] select, html[data-theme="dark"] textarea {
+            background-color: #16191d !important; color: #dfe3e8 !important; border-color: #3a4049 !important;
+        }
+        html[data-theme="dark"] a { color: #6cb6ff; }
+        html[data-theme="dark"] table td, html[data-theme="dark"] table th { border-color: #343a42; }
+        /* Auswertung + VPD-Karte (eigene <style>-Bloecke in page_charts.h / page_klima.h) */
+        html[data-theme="dark"] .ch-tgroup, html[data-theme="dark"] .ch-card { background: #252a31; }
+        html[data-theme="dark"] .ch-panel { background: #1a1d22; border-color: #343a42; }
+        html[data-theme="dark"] .ch-head .ch-title, html[data-theme="dark"] .ch-c-main,
+        html[data-theme="dark"] .vpd-big { color: #e3e8ee; }
+        html[data-theme="dark"] .ch-tg-title, html[data-theme="dark"] .ch-li,
+        html[data-theme="dark"] .ch-c-title { color: #bfc5cc; }
+        html[data-theme="dark"] .ch-c-sub, html[data-theme="dark"] .ch-hoverbar { color: #a9b0b9; }
+        html[data-theme="dark"] .ch-bar, html[data-theme="dark"] .vpd-gauge { background: #343a42; }
+        html[data-theme="dark"] .ch-days th { background: #2b3038; color: #bfc5cc; }
+        html[data-theme="dark"] .ch-days td { border-bottom-color: #343a42; }
+        html[data-theme="dark"] .ch-days tr[data-day]:hover td { background: #1f3a2b; }
+        html[data-theme="dark"] .vpd-box { background: #2b3038; border-color: #3a4049; }
+        /* Inline-Styles (style="...") und per JS gesetzte Farben, auch in der rgb()-Schreibweise,
+           die der Browser nach einer Aenderung per element.style verwendet */
+        html[data-theme="dark"] [style*="background:#fff" i],
+        html[data-theme="dark"] [style*="background: #fff" i],
+        html[data-theme="dark"] [style*="background-color:#fff" i],
+        html[data-theme="dark"] [style*="background-color: #fff" i],
+        html[data-theme="dark"] [style*="background:rgb(255, 255, 255)" i],
+        html[data-theme="dark"] [style*="background: rgb(255, 255, 255)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(255, 255, 255)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(255, 255, 255)" i],
+        html[data-theme="dark"] [style*="background:white" i],
+        html[data-theme="dark"] [style*="background: white" i],
+        html[data-theme="dark"] [style*="background-color:white" i],
+        html[data-theme="dark"] [style*="background-color: white" i] { background: #2b3038 !important; }
+        html[data-theme="dark"] [style*="background:#f8f9fa" i],
+        html[data-theme="dark"] [style*="background: #f8f9fa" i],
+        html[data-theme="dark"] [style*="background-color:#f8f9fa" i],
+        html[data-theme="dark"] [style*="background-color: #f8f9fa" i],
+        html[data-theme="dark"] [style*="background:rgb(248, 249, 250)" i],
+        html[data-theme="dark"] [style*="background: rgb(248, 249, 250)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(248, 249, 250)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(248, 249, 250)" i],
+        html[data-theme="dark"] [style*="background:#f0f0f0" i],
+        html[data-theme="dark"] [style*="background: #f0f0f0" i],
+        html[data-theme="dark"] [style*="background-color:#f0f0f0" i],
+        html[data-theme="dark"] [style*="background-color: #f0f0f0" i],
+        html[data-theme="dark"] [style*="background:rgb(240, 240, 240)" i],
+        html[data-theme="dark"] [style*="background: rgb(240, 240, 240)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(240, 240, 240)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(240, 240, 240)" i],
+        html[data-theme="dark"] [style*="background:#f1f3f5" i],
+        html[data-theme="dark"] [style*="background: #f1f3f5" i],
+        html[data-theme="dark"] [style*="background-color:#f1f3f5" i],
+        html[data-theme="dark"] [style*="background-color: #f1f3f5" i],
+        html[data-theme="dark"] [style*="background:rgb(241, 243, 245)" i],
+        html[data-theme="dark"] [style*="background: rgb(241, 243, 245)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(241, 243, 245)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(241, 243, 245)" i] { background: #252a31 !important; }
+        html[data-theme="dark"] [style*="background:#eee" i],
+        html[data-theme="dark"] [style*="background: #eee" i],
+        html[data-theme="dark"] [style*="background-color:#eee" i],
+        html[data-theme="dark"] [style*="background-color: #eee" i],
+        html[data-theme="dark"] [style*="background:rgb(238, 238, 238)" i],
+        html[data-theme="dark"] [style*="background: rgb(238, 238, 238)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(238, 238, 238)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(238, 238, 238)" i],
+        html[data-theme="dark"] [style*="background:#e9ecef" i],
+        html[data-theme="dark"] [style*="background: #e9ecef" i],
+        html[data-theme="dark"] [style*="background-color:#e9ecef" i],
+        html[data-theme="dark"] [style*="background-color: #e9ecef" i],
+        html[data-theme="dark"] [style*="background:rgb(233, 236, 239)" i],
+        html[data-theme="dark"] [style*="background: rgb(233, 236, 239)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(233, 236, 239)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(233, 236, 239)" i] { background: #343a42 !important; }
+        html[data-theme="dark"] [style*="background:#d4edda" i],
+        html[data-theme="dark"] [style*="background: #d4edda" i],
+        html[data-theme="dark"] [style*="background-color:#d4edda" i],
+        html[data-theme="dark"] [style*="background-color: #d4edda" i],
+        html[data-theme="dark"] [style*="background:rgb(212, 237, 218)" i],
+        html[data-theme="dark"] [style*="background: rgb(212, 237, 218)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(212, 237, 218)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(212, 237, 218)" i],
+        html[data-theme="dark"] [style*="background:#e8f8f0" i],
+        html[data-theme="dark"] [style*="background: #e8f8f0" i],
+        html[data-theme="dark"] [style*="background-color:#e8f8f0" i],
+        html[data-theme="dark"] [style*="background-color: #e8f8f0" i],
+        html[data-theme="dark"] [style*="background:rgb(232, 248, 240)" i],
+        html[data-theme="dark"] [style*="background: rgb(232, 248, 240)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(232, 248, 240)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(232, 248, 240)" i],
+        html[data-theme="dark"] [style*="background:#d5f5e3" i],
+        html[data-theme="dark"] [style*="background: #d5f5e3" i],
+        html[data-theme="dark"] [style*="background-color:#d5f5e3" i],
+        html[data-theme="dark"] [style*="background-color: #d5f5e3" i],
+        html[data-theme="dark"] [style*="background:rgb(213, 245, 227)" i],
+        html[data-theme="dark"] [style*="background: rgb(213, 245, 227)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(213, 245, 227)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(213, 245, 227)" i],
+        html[data-theme="dark"] [style*="background:#eef7f1" i],
+        html[data-theme="dark"] [style*="background: #eef7f1" i],
+        html[data-theme="dark"] [style*="background-color:#eef7f1" i],
+        html[data-theme="dark"] [style*="background-color: #eef7f1" i],
+        html[data-theme="dark"] [style*="background:rgb(238, 247, 241)" i],
+        html[data-theme="dark"] [style*="background: rgb(238, 247, 241)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(238, 247, 241)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(238, 247, 241)" i] { background: #1f3a2b !important; }
+        html[data-theme="dark"] [style*="background:#f8d7da" i],
+        html[data-theme="dark"] [style*="background: #f8d7da" i],
+        html[data-theme="dark"] [style*="background-color:#f8d7da" i],
+        html[data-theme="dark"] [style*="background-color: #f8d7da" i],
+        html[data-theme="dark"] [style*="background:rgb(248, 215, 218)" i],
+        html[data-theme="dark"] [style*="background: rgb(248, 215, 218)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(248, 215, 218)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(248, 215, 218)" i],
+        html[data-theme="dark"] [style*="background:#fde8e8" i],
+        html[data-theme="dark"] [style*="background: #fde8e8" i],
+        html[data-theme="dark"] [style*="background-color:#fde8e8" i],
+        html[data-theme="dark"] [style*="background-color: #fde8e8" i],
+        html[data-theme="dark"] [style*="background:rgb(253, 232, 232)" i],
+        html[data-theme="dark"] [style*="background: rgb(253, 232, 232)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(253, 232, 232)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(253, 232, 232)" i] { background: #3d2226 !important; }
+        html[data-theme="dark"] [style*="background:#fff3cd" i],
+        html[data-theme="dark"] [style*="background: #fff3cd" i],
+        html[data-theme="dark"] [style*="background-color:#fff3cd" i],
+        html[data-theme="dark"] [style*="background-color: #fff3cd" i],
+        html[data-theme="dark"] [style*="background:rgb(255, 243, 205)" i],
+        html[data-theme="dark"] [style*="background: rgb(255, 243, 205)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(255, 243, 205)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(255, 243, 205)" i],
+        html[data-theme="dark"] [style*="background:#fff8e1" i],
+        html[data-theme="dark"] [style*="background: #fff8e1" i],
+        html[data-theme="dark"] [style*="background-color:#fff8e1" i],
+        html[data-theme="dark"] [style*="background-color: #fff8e1" i],
+        html[data-theme="dark"] [style*="background:rgb(255, 248, 225)" i],
+        html[data-theme="dark"] [style*="background: rgb(255, 248, 225)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(255, 248, 225)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(255, 248, 225)" i],
+        html[data-theme="dark"] [style*="background:#fff3e0" i],
+        html[data-theme="dark"] [style*="background: #fff3e0" i],
+        html[data-theme="dark"] [style*="background-color:#fff3e0" i],
+        html[data-theme="dark"] [style*="background-color: #fff3e0" i],
+        html[data-theme="dark"] [style*="background:rgb(255, 243, 224)" i],
+        html[data-theme="dark"] [style*="background: rgb(255, 243, 224)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(255, 243, 224)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(255, 243, 224)" i] { background: #3a3220 !important; }
+        html[data-theme="dark"] [style*="background:#f0f8ff" i],
+        html[data-theme="dark"] [style*="background: #f0f8ff" i],
+        html[data-theme="dark"] [style*="background-color:#f0f8ff" i],
+        html[data-theme="dark"] [style*="background-color: #f0f8ff" i],
+        html[data-theme="dark"] [style*="background:rgb(240, 248, 255)" i],
+        html[data-theme="dark"] [style*="background: rgb(240, 248, 255)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(240, 248, 255)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(240, 248, 255)" i],
+        html[data-theme="dark"] [style*="background:#e8f4fd" i],
+        html[data-theme="dark"] [style*="background: #e8f4fd" i],
+        html[data-theme="dark"] [style*="background-color:#e8f4fd" i],
+        html[data-theme="dark"] [style*="background-color: #e8f4fd" i],
+        html[data-theme="dark"] [style*="background:rgb(232, 244, 253)" i],
+        html[data-theme="dark"] [style*="background: rgb(232, 244, 253)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(232, 244, 253)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(232, 244, 253)" i],
+        html[data-theme="dark"] [style*="background:#d1ecf1" i],
+        html[data-theme="dark"] [style*="background: #d1ecf1" i],
+        html[data-theme="dark"] [style*="background-color:#d1ecf1" i],
+        html[data-theme="dark"] [style*="background-color: #d1ecf1" i],
+        html[data-theme="dark"] [style*="background:rgb(209, 236, 241)" i],
+        html[data-theme="dark"] [style*="background: rgb(209, 236, 241)" i],
+        html[data-theme="dark"] [style*="background-color:rgb(209, 236, 241)" i],
+        html[data-theme="dark"] [style*="background-color: rgb(209, 236, 241)" i] { background: #1d2f3d !important; }
+        html[data-theme="dark"] [style^="color:#2c3e50" i],
+        html[data-theme="dark"] [style*=";color:#2c3e50" i],
+        html[data-theme="dark"] [style*="; color:#2c3e50" i],
+        html[data-theme="dark"] [style^="color: #2c3e50" i],
+        html[data-theme="dark"] [style*=";color: #2c3e50" i],
+        html[data-theme="dark"] [style*="; color: #2c3e50" i],
+        html[data-theme="dark"] [style^="color:rgb(44, 62, 80)" i],
+        html[data-theme="dark"] [style*=";color:rgb(44, 62, 80)" i],
+        html[data-theme="dark"] [style*="; color:rgb(44, 62, 80)" i],
+        html[data-theme="dark"] [style^="color: rgb(44, 62, 80)" i],
+        html[data-theme="dark"] [style*=";color: rgb(44, 62, 80)" i],
+        html[data-theme="dark"] [style*="; color: rgb(44, 62, 80)" i] { color: #e3e8ee !important; }
+        html[data-theme="dark"] [style^="color:#333" i],
+        html[data-theme="dark"] [style*=";color:#333" i],
+        html[data-theme="dark"] [style*="; color:#333" i],
+        html[data-theme="dark"] [style^="color: #333" i],
+        html[data-theme="dark"] [style*=";color: #333" i],
+        html[data-theme="dark"] [style*="; color: #333" i],
+        html[data-theme="dark"] [style^="color:rgb(51, 51, 51)" i],
+        html[data-theme="dark"] [style*=";color:rgb(51, 51, 51)" i],
+        html[data-theme="dark"] [style*="; color:rgb(51, 51, 51)" i],
+        html[data-theme="dark"] [style^="color: rgb(51, 51, 51)" i],
+        html[data-theme="dark"] [style*=";color: rgb(51, 51, 51)" i],
+        html[data-theme="dark"] [style*="; color: rgb(51, 51, 51)" i] { color: #d6dbe1 !important; }
+        html[data-theme="dark"] [style^="color:#495057" i],
+        html[data-theme="dark"] [style*=";color:#495057" i],
+        html[data-theme="dark"] [style*="; color:#495057" i],
+        html[data-theme="dark"] [style^="color: #495057" i],
+        html[data-theme="dark"] [style*=";color: #495057" i],
+        html[data-theme="dark"] [style*="; color: #495057" i],
+        html[data-theme="dark"] [style^="color:rgb(73, 80, 87)" i],
+        html[data-theme="dark"] [style*=";color:rgb(73, 80, 87)" i],
+        html[data-theme="dark"] [style*="; color:rgb(73, 80, 87)" i],
+        html[data-theme="dark"] [style^="color: rgb(73, 80, 87)" i],
+        html[data-theme="dark"] [style*=";color: rgb(73, 80, 87)" i],
+        html[data-theme="dark"] [style*="; color: rgb(73, 80, 87)" i] { color: #c3c9d1 !important; }
+        html[data-theme="dark"] [style^="color:#555" i],
+        html[data-theme="dark"] [style*=";color:#555" i],
+        html[data-theme="dark"] [style*="; color:#555" i],
+        html[data-theme="dark"] [style^="color: #555" i],
+        html[data-theme="dark"] [style*=";color: #555" i],
+        html[data-theme="dark"] [style*="; color: #555" i],
+        html[data-theme="dark"] [style^="color:rgb(85, 85, 85)" i],
+        html[data-theme="dark"] [style*=";color:rgb(85, 85, 85)" i],
+        html[data-theme="dark"] [style*="; color:rgb(85, 85, 85)" i],
+        html[data-theme="dark"] [style^="color: rgb(85, 85, 85)" i],
+        html[data-theme="dark"] [style*=";color: rgb(85, 85, 85)" i],
+        html[data-theme="dark"] [style*="; color: rgb(85, 85, 85)" i] { color: #bfc5cc !important; }
+        html[data-theme="dark"] [style^="color:#666" i],
+        html[data-theme="dark"] [style*=";color:#666" i],
+        html[data-theme="dark"] [style*="; color:#666" i],
+        html[data-theme="dark"] [style^="color: #666" i],
+        html[data-theme="dark"] [style*=";color: #666" i],
+        html[data-theme="dark"] [style*="; color: #666" i],
+        html[data-theme="dark"] [style^="color:rgb(102, 102, 102)" i],
+        html[data-theme="dark"] [style*=";color:rgb(102, 102, 102)" i],
+        html[data-theme="dark"] [style*="; color:rgb(102, 102, 102)" i],
+        html[data-theme="dark"] [style^="color: rgb(102, 102, 102)" i],
+        html[data-theme="dark"] [style*=";color: rgb(102, 102, 102)" i],
+        html[data-theme="dark"] [style*="; color: rgb(102, 102, 102)" i] { color: #b3b9c1 !important; }
+        html[data-theme="dark"] [style^="color:#6c757d" i],
+        html[data-theme="dark"] [style*=";color:#6c757d" i],
+        html[data-theme="dark"] [style*="; color:#6c757d" i],
+        html[data-theme="dark"] [style^="color: #6c757d" i],
+        html[data-theme="dark"] [style*=";color: #6c757d" i],
+        html[data-theme="dark"] [style*="; color: #6c757d" i],
+        html[data-theme="dark"] [style^="color:rgb(108, 117, 125)" i],
+        html[data-theme="dark"] [style*=";color:rgb(108, 117, 125)" i],
+        html[data-theme="dark"] [style*="; color:rgb(108, 117, 125)" i],
+        html[data-theme="dark"] [style^="color: rgb(108, 117, 125)" i],
+        html[data-theme="dark"] [style*=";color: rgb(108, 117, 125)" i],
+        html[data-theme="dark"] [style*="; color: rgb(108, 117, 125)" i] { color: #9aa3ac !important; }
+        html[data-theme="dark"] [style^="color:#155724" i],
+        html[data-theme="dark"] [style*=";color:#155724" i],
+        html[data-theme="dark"] [style*="; color:#155724" i],
+        html[data-theme="dark"] [style^="color: #155724" i],
+        html[data-theme="dark"] [style*=";color: #155724" i],
+        html[data-theme="dark"] [style*="; color: #155724" i],
+        html[data-theme="dark"] [style^="color:rgb(21, 87, 36)" i],
+        html[data-theme="dark"] [style*=";color:rgb(21, 87, 36)" i],
+        html[data-theme="dark"] [style*="; color:rgb(21, 87, 36)" i],
+        html[data-theme="dark"] [style^="color: rgb(21, 87, 36)" i],
+        html[data-theme="dark"] [style*=";color: rgb(21, 87, 36)" i],
+        html[data-theme="dark"] [style*="; color: rgb(21, 87, 36)" i] { color: #8fd19e !important; }
+        html[data-theme="dark"] [style^="color:#721c24" i],
+        html[data-theme="dark"] [style*=";color:#721c24" i],
+        html[data-theme="dark"] [style*="; color:#721c24" i],
+        html[data-theme="dark"] [style^="color: #721c24" i],
+        html[data-theme="dark"] [style*=";color: #721c24" i],
+        html[data-theme="dark"] [style*="; color: #721c24" i],
+        html[data-theme="dark"] [style^="color:rgb(114, 28, 36)" i],
+        html[data-theme="dark"] [style*=";color:rgb(114, 28, 36)" i],
+        html[data-theme="dark"] [style*="; color:rgb(114, 28, 36)" i],
+        html[data-theme="dark"] [style^="color: rgb(114, 28, 36)" i],
+        html[data-theme="dark"] [style*=";color: rgb(114, 28, 36)" i],
+        html[data-theme="dark"] [style*="; color: rgb(114, 28, 36)" i] { color: #f1a7ae !important; }
+        html[data-theme="dark"] [style^="color:#856404" i],
+        html[data-theme="dark"] [style*=";color:#856404" i],
+        html[data-theme="dark"] [style*="; color:#856404" i],
+        html[data-theme="dark"] [style^="color: #856404" i],
+        html[data-theme="dark"] [style*=";color: #856404" i],
+        html[data-theme="dark"] [style*="; color: #856404" i],
+        html[data-theme="dark"] [style^="color:rgb(133, 100, 4)" i],
+        html[data-theme="dark"] [style*=";color:rgb(133, 100, 4)" i],
+        html[data-theme="dark"] [style*="; color:rgb(133, 100, 4)" i],
+        html[data-theme="dark"] [style^="color: rgb(133, 100, 4)" i],
+        html[data-theme="dark"] [style*=";color: rgb(133, 100, 4)" i],
+        html[data-theme="dark"] [style*="; color: rgb(133, 100, 4)" i] { color: #e6c46a !important; }
+        html[data-theme="dark"] [style^="color:#c0392b" i],
+        html[data-theme="dark"] [style*=";color:#c0392b" i],
+        html[data-theme="dark"] [style*="; color:#c0392b" i],
+        html[data-theme="dark"] [style^="color: #c0392b" i],
+        html[data-theme="dark"] [style*=";color: #c0392b" i],
+        html[data-theme="dark"] [style*="; color: #c0392b" i],
+        html[data-theme="dark"] [style^="color:rgb(192, 57, 43)" i],
+        html[data-theme="dark"] [style*=";color:rgb(192, 57, 43)" i],
+        html[data-theme="dark"] [style*="; color:rgb(192, 57, 43)" i],
+        html[data-theme="dark"] [style^="color: rgb(192, 57, 43)" i],
+        html[data-theme="dark"] [style*=";color: rgb(192, 57, 43)" i],
+        html[data-theme="dark"] [style*="; color: rgb(192, 57, 43)" i] { color: #ff8a7a !important; }
+        html[data-theme="dark"] [style*="solid #ddd" i],
+        html[data-theme="dark"] [style*="solid rgb(221, 221, 221)" i],
+        html[data-theme="dark"] [style*="solid #eee" i],
+        html[data-theme="dark"] [style*="solid rgb(238, 238, 238)" i],
+        html[data-theme="dark"] [style*="solid #e3e6ea" i],
+        html[data-theme="dark"] [style*="solid rgb(227, 230, 234)" i],
+        html[data-theme="dark"] [style*="solid #c3e6cb" i],
+        html[data-theme="dark"] [style*="solid rgb(195, 230, 203)" i],
+        html[data-theme="dark"] [style*="solid #f5c6cb" i],
+        html[data-theme="dark"] [style*="solid rgb(245, 198, 203)" i] { border-color: #3a4049 !important; }
     </style>
     <script>document.documentElement.setAttribute('data-lang', localStorage.getItem('aeroponik-ui-lang') || 'de');</script>
+    <script>
+        // Dark Mode: gespeicherte Wahl, sonst Systemeinstellung -- vor dem ersten Zeichnen setzen (kein Aufblitzen)
+        (function () {
+            let th = null;
+            try { th = localStorage.getItem('aeroponik-ui-theme'); } catch (e) {}
+            if (th !== 'dark' && th !== 'light')
+                th = (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+            document.documentElement.setAttribute('data-theme', th);
+            // Diagramme (Canvas) zeichnen ihre Gitter-/Beschriftungsfarben fest ein -- im Dark Mode
+            // werden die hellen Neutraltoene beim Setzen auf dunkle Entsprechungen umgebogen.
+            const M = { '#eef1f6': '#262b33', '#c5ccd4': '#4a525c', '#ececec': '#30353d', '#eee': '#30353d',
+                        '#f1f1f1': '#2a2f36', '#d0d4d9': '#4a525c', '#555': '#c3c9d1', '#777': '#a9b0b9',
+                        '#2c3e50': '#e3e8ee', '#fff': '#1a1d22', 'rgba(0,0,0,0.45)': 'rgba(255,255,255,0.45)' };
+            const P = window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype;
+            if (!P) return;
+            ['fillStyle', 'strokeStyle'].forEach(k => {
+                const d = Object.getOwnPropertyDescriptor(P, k);
+                if (!d || !d.set) return;
+                Object.defineProperty(P, k, { configurable: true, enumerable: d.enumerable, get: d.get,
+                    set(v) {
+                        if (typeof v === 'string' && document.documentElement.getAttribute('data-theme') === 'dark') {
+                            const m = M[v.toLowerCase()];
+                            if (m) v = m;
+                        }
+                        d.set.call(this, v);
+                    } });
+            });
+        })();
+    </script>
     <script data-goatcounter="https://growcenter.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 </head>
 <body>
-<div id="demoBanner" style="position:sticky;top:0;z-index:9999;margin:-20px -20px 16px;padding:8px 14px;background:#fff3cd;border-bottom:2px solid #f0ad4e;color:#664d03;font-size:0.9em;text-align:center;"><b>DEMO</b> &ndash; <span class="de">simulierte Werte, keine echte Anlage. Änderungen gelten nur in diesem Tab und sind nach dem Neuladen weg.</span><span class="en">simulated values, no real system. Changes only apply in this tab and are gone after reloading.</span> &middot; Firmware 1.26.3</div>
+<div id="demoBanner" style="position:sticky;top:0;z-index:9999;margin:-20px -20px 16px;padding:8px 14px;background:#fff3cd;border-bottom:2px solid #f0ad4e;color:#856404;font-size:0.9em;text-align:center;"><b>DEMO</b> &ndash; <span class="de">simulierte Werte, keine echte Anlage. Änderungen gelten nur in diesem Tab und sind nach dem Neuladen weg.</span><span class="en">simulated values, no real system. Changes only apply in this tab and are gone after reloading.</span> &middot; Firmware 1.27.1</div>
 
     <div class="container">
         <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:14px;margin-bottom:10px;">
@@ -693,6 +1066,7 @@
                 </div>
                 <div id="netzRow" style="font-size:1em;white-space:nowrap;padding:3px 10px;border-radius:12px;background:#d4edda;color:#155724;">⚡ <span id="netzText"><span class="de">Netz OK</span><span class="en">Mains OK</span></span></div>
                 <div style="font-size:1.1em;color:#555;white-space:nowrap;">🕐 <span id="datetime">--</span></div>
+                <button class="theme-btn" id="themeBtn" onclick="toggleTheme()" title="Hell / Dunkel – Light / Dark">🌙</button>
                 <div class="lang-toggle">
                     <button class="lang-btn" data-lang-btn="de" onclick="setLang('de')">DE</button>
                     <button class="lang-btn" data-lang-btn="en" onclick="setLang('en')">EN</button>
@@ -836,6 +1210,18 @@
                     <div class="status-pair" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:0.95em;margin-top:10px;">
                         <div class="sensor-box" style="padding:8px;"><div class="sensor-value" style="font-size:1.4em;" id="humidStatusNow">--</div><div class="sensor-unit">% <span class="de">Feuchte</span><span class="en">Humidity</span></div></div>
                         <div class="sensor-box" style="padding:8px;"><div class="sensor-value" style="font-size:1.4em;" id="humidStatusRange">--</div><div class="sensor-unit" id="humidStatusRangeUnit">Min / Max</div></div>
+                    </div>
+                </div>
+
+                <!-- Zeltheizung (heizctrl.h) -->
+                <div class="status-box-info" id="heizStatusCard" style="display:none;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                        <strong>🔥 <span class="de">Zeltheizung</span><span class="en">Tent heater</span></strong>
+                        <span id="heizOutputBadge" style="background:#6c757d;color:white;padding:2px 10px;border-radius:10px;font-size:0.85em;">--</span>
+                    </div>
+                    <div class="status-pair" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:0.95em;margin-top:10px;">
+                        <div class="sensor-box" style="padding:8px;"><div class="sensor-value" style="font-size:1.4em;" id="heizStatusNow">--</div><div class="sensor-unit">°C <span class="de">Zelt</span><span class="en">tent</span></div></div>
+                        <div class="sensor-box" style="padding:8px;"><div class="sensor-value" style="font-size:1.4em;" id="heizStatusSoll">--</div><div class="sensor-unit" id="heizStatusSollUnit">°C Soll</div></div>
                     </div>
                 </div>
 
@@ -1205,11 +1591,11 @@
                     <div style="padding:8px;background:#f8f9fa;border-radius:6px;">
                         <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
                             <input type="checkbox" id="notifyVerbindungEnabled" style="width:16px;height:16px;">
-                            <span style="font-size:0.9em;">📡 <span class="de">Verbindungsausfall (WLAN, Funk-Geräte)</span><span class="en">Connection loss (WiFi, wireless devices)</span></span>
+                            <span style="font-size:0.9em;">📡 <span class="de">Verbindungsausfall (WLAN, Funk-Geräte, RS485-Module)</span><span class="en">Connection loss (WiFi, wireless devices, RS485 modules)</span></span>
                         </label>
                         <div style="font-size:0.78em;color:#888;margin-top:4px;">
-                            <span class="de">Funk-Gerät (z. B. Steckdose) länger als 2 min offline. Ein WLAN-Ausfall ab 30 s wird nach dem Wiederverbinden bzw. nach einem dadurch nötigen Neustart gemeldet.</span>
-                            <span class="en">Wireless device (e.g. socket) offline for more than 2 min. A WiFi outage of 30 s or more is reported after reconnecting or after a restart it required.</span>
+                            <span class="de">Funk-Gerät (z. B. Steckdose) oder RS485-Modul (Lichtx4, Multimodul, Abluftlüfter …) länger als 2 min nicht erreichbar, außer dem EC/pH-Handmessgerät. Ein WLAN-Ausfall ab 30 s wird nach dem Wiederverbinden bzw. nach einem dadurch nötigen Neustart gemeldet.</span>
+                            <span class="en">Wireless device (e.g. socket) or RS485 module (Lichtx4, Multimodul, exhaust fan …) unreachable for more than 2 min, except the EC/pH handheld meter. A WiFi outage of 30 s or more is reported after reconnecting or after a restart it required.</span>
                         </div>
                     </div>
                     <div style="padding:8px;background:#f8f9fa;border-radius:6px;">
@@ -2120,6 +2506,58 @@
                 </div>
             </div>
 
+            <!-- Zeltheizung (heizctrl.h) -->
+            <h3 class="section-heading">🔥 <span class="de">Zeltheizung</span><span class="en">Tent heater</span></h3>
+            <div class="status-box-info">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+                    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                        <span style="font-size:0.9em;"><span class="de">Aktiv</span><span class="en">Active</span></span>
+                        <input type="checkbox" id="heizEnabled" style="width:18px;height:18px;">
+                    </label>
+                </div>
+
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
+                    <div>
+                        <div class="status-label"><span class="de">Steckdose (Node)</span><span class="en">Socket (Node)</span></div>
+                        <select id="heizNode" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
+                            <option value="">— keine —</option>
+                        </select>
+                    </div>
+                    <div>
+                        <div class="status-label"><span class="de">Ausgang</span><span class="en">Output</span></div>
+                        <select id="heizRelayBit" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
+                            <option value="0">R1</option>
+                            <option value="1">R2</option>
+                            <option value="2">R3</option>
+                            <option value="3">R4</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:12px;">
+                    <div>
+                        <div class="status-label">☀️ <span class="de">Soll Licht an (°C)</span><span class="en">Target lights on (°C)</span></div>
+                        <input type="number" id="heizSollTag" min="5" max="35" step="0.1" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
+                    </div>
+                    <div>
+                        <div class="status-label">🌙 <span class="de">Soll Licht aus (°C)</span><span class="en">Target lights off (°C)</span></div>
+                        <input type="number" id="heizSollNacht" min="5" max="35" step="0.1" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
+                    </div>
+                    <div>
+                        <div class="status-label"><span class="de">Hysterese (°C)</span><span class="en">Hysteresis (°C)</span></div>
+                        <input type="number" id="heizHyst" min="0.1" max="5" step="0.1" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
+                    </div>
+                </div>
+                <div id="heizCapHint" style="font-size:0.78em;color:#888;margin-bottom:16px;"></div>
+
+                <div style="display:flex;gap:8px;align-items:center;">
+                    <button onclick="saveHeizConfigForm()"
+                        style="background:#27ae60;color:white;border:none;padding:9px 22px;border-radius:5px;cursor:pointer;font-size:0.95em;">
+                        <span class="de">Speichern</span><span class="en">Save</span></button>
+                    <span id="heizSaveStatus" style="font-size:0.85em;color:#888;"></span>
+                </div>
+            </div>
+
             <!-- Abluftluefter-Steuerung -->
             <h3 class="section-heading">🌀 <span class="de">Abluftlüfter-Steuerung</span><span class="en">Exhaust Fan Control</span></h3>
             <div class="status-box-info">
@@ -2442,6 +2880,7 @@
                     { id: 'fuell',  col: 'Fuellstand_%',      de: 'Füllstand',      en: 'Tank level',        panel: 'tank',  color: '#2980b9', on: false, unit: '%',   dec: 0 },
                     { id: 'fan',    col: 'LuefterLeistung_%', de: 'Lüfter',         en: 'Fan',               panel: 'act',   color: '#95a5a6', on: false, unit: '%',   dec: 0 },
                     { id: 'humOut', col: 'HumidAusgang',      de: 'Befeuchter',     en: 'Humidifier',        panel: 'act',   color: '#3498db', on: false, state: true },
+                    { id: 'heizOut', col: 'HeizAusgang',      de: 'Heizung',        en: 'Heater',            panel: 'act',   color: '#e67e22', on: false, state: true },
                     { id: 'co2Out', col: 'CO2Ausgang',        de: 'CO₂-Ventil',     en: 'CO₂ valve',         panel: 'act',   color: '#7f8c8d', on: false, state: true },
                     { id: 'wlan',   col: 'WLAN_dBm',          de: 'WLAN',           en: 'WiFi',              panel: 'diag',  color: '#2c3e50', on: false, unit: 'dBm', dec: 0 },
                     { id: 'ms2to',  col: 'MS2_Timeouts',      de: 'Zelt-Sensor Timeouts', en: 'Tent sensor timeouts', panel: 'diag', color: '#c0392b', on: false, unit: '', dec: 0, right: true, min0: true }
@@ -3650,8 +4089,8 @@
             <div style="overflow-x:auto;margin-top:10px;"><table id="rlDays" class="ch-days"></table></div>
             <div style="overflow-x:auto;margin-top:10px;"><table id="rlLast" class="ch-days"></table></div>
             <div class="ch-hint">
-                <span class="de">Das Füllstand-Modul meldet jeden Pumpzyklus per WLAN. Liter = vollständige automatische Zyklen × Volumen zwischen den Schwimmern (am Modul eingestellt). „Bis MIN“ = Pumpzeit bis der untere Schwimmer frei ist, „Abstand“ = Zeit seit dem vorigen Zyklus (kürzer = mehr Rücklauf).</span>
-                <span class="en">The level module reports every pump cycle via WiFi. Litres = complete automatic cycles × volume between the floats (set on the module). "To MIN" = pumping time until the lower float is free, "Gap" = time since the previous cycle (shorter = more return flow).</span>
+                <span class="de">Das Füllstand-Modul meldet jeden Pumpzyklus per WLAN. Liter = automatische Zyklen × Volumen zwischen den Schwimmern (am Modul eingestellt), auch per Laufzeitalarm abgeschaltete Zyklen. „Bis MIN“ = Pumpzeit bis der untere Schwimmer frei ist, „Abstand“ = Zeit seit dem vorigen Zyklus (kürzer = mehr Rücklauf).</span>
+                <span class="en">The level module reports every pump cycle via WiFi. Litres = automatic cycles × volume between the floats (set on the module), including cycles stopped by the runtime alarm. "To MIN" = pumping time until the lower float is free, "Gap" = time since the previous cycle (shorter = more return flow).</span>
             </div>
 
             <script>
@@ -3713,7 +4152,8 @@
                         const k = dayKey(r.t);
                         const o = map[k] || (map[k] = { k, t: new Date(new Date(r.t).setHours(0, 0, 0, 0)).getTime(), n: 0, ml: 0, s: 0, toMin: 0, nAuto: 0, gS: 0, gN: 0 });
                         if (isFinite(r.gap)) { o.gS += r.gap; o.gN++; }
-                        if (r.art === 'auto' || r.art === 'manuell') o.n++;
+                        // Alarm = per Laufzeitalarm abgeschaltet, zaehlt seit Fuellstand-FW 1.2.1 mit vollem Volumen
+                        if (r.art === 'auto' || r.art === 'manuell' || r.art === 'alarm') o.n++;
                         if (r.art === 'auto') { o.nAuto++; o.toMin += r.toMin; }
                         o.ml += r.ml; o.s += r.dur;
                     }
@@ -4102,6 +4542,18 @@
                 o.textContent = (currentLang === 'en' ? o.dataset.en : o.dataset.de) || o.textContent;
             });
         }
+        // Dark Mode umschalten (Startwert setzt das Skript im <head>, siehe page.h)
+        function applyThemeButton() {
+            const b = document.getElementById('themeBtn');
+            if (b) b.textContent = document.documentElement.getAttribute('data-theme') === 'dark' ? '☀️' : '🌙';
+        }
+        function toggleTheme() {
+            const th = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', th);
+            try { localStorage.setItem('aeroponik-ui-theme', th); } catch (e) {}
+            applyThemeButton();
+            rebuildDynamicContent();   // Diagramme mit den passenden Farben neu zeichnen
+        }
         function setLang(lang) {
             currentLang = lang;
             document.documentElement.setAttribute('data-lang', lang);
@@ -4122,8 +4574,8 @@
             if (ncc) ncc.innerHTML = '<div id="nodes_control_loading" style="text-align:center;color:#888;padding:30px;grid-column:1/-1;">' + t('loading') + '</div>';
             ventilKonfigGeladen = false;
             updateData(); updateVentile(); updateNodes(); updateRs485();
-            updateCo2Status(); updateHumidStatus(); updateFanStatus(); updateDwcStatus(); updateRaumlichtStatus(); updateGehaeuseFanStatus(); updateLueftmodulStatus();
-            loadTankKonfig(); loadZeitplan(); loadCo2Config(); loadHumidConfig(); loadDwcConfig(); loadRaumlichtConfig(); loadGehaeuseFanConfig(); loadUmwaelzConfig(); loadDruckSensorConfigForm(); loadFanConfig(); loadLueftmodulConfig(); rs485OtaStartPolling();
+            updateCo2Status(); updateHumidStatus(); updateHeizStatus(); updateFanStatus(); updateDwcStatus(); updateRaumlichtStatus(); updateGehaeuseFanStatus(); updateLueftmodulStatus();
+            loadTankKonfig(); loadZeitplan(); loadCo2Config(); loadHumidConfig(); loadHeizConfig(true); loadDwcConfig(); loadRaumlichtConfig(); loadGehaeuseFanConfig(); loadUmwaelzConfig(); loadDruckSensorConfigForm(); loadFanConfig(); loadLueftmodulConfig(); rs485OtaStartPolling();
             loadWifiConfigForm(); loadLogFileList(); loadRs485LogState(); loadOutputConfig(); loadNotifyConfigForm();
             updateSchedPhase();
             updatePcfUi();
@@ -4152,6 +4604,7 @@
                 loadZeitplan();
                 loadCo2Config();
                 loadHumidConfig();
+                loadHeizConfig();
                 loadDwcConfig();
                 loadRaumlichtConfig();
                 loadFanConfig();
@@ -4485,6 +4938,7 @@
                 updateLichtVisibility();
                 updateCo2NodeOptions((d.nodes || []).filter(n => n.type === 3));
                 updateHumidNodeOptions((d.nodes || []).filter(n => n.type === 3));
+                updateHeizNodeOptions((d.nodes || []).filter(n => n.type === 3));
                 updateDwcNodeOptions((d.nodes || []).filter(n => n.type === 3));
                 updateRaumlichtNodeOptions((d.nodes || []).filter(n => n.type === 3));
                 updateEspnowBadges(d.nodes || []);
@@ -5254,6 +5708,95 @@
                     if (rangeEl) { rangeEl.textContent = (d.humid_min / 10).toFixed(1) + ' / ' + (d.humid_max / 10).toFixed(1); rangeEl.style.fontSize = '1.4em'; }
                     if (unitEl) unitEl.textContent = 'Min / Max';
                 }
+            }).catch(() => {});
+        }
+
+        // ===== Zeltheizung (heizctrl.h) =====
+        let heizPendingNodeId = null;
+        function heizL(de, en) { return (typeof currentLang !== 'undefined' && currentLang === 'en') ? en : de; }
+
+        function updateHeizNodeOptions(steckdosenNodes) {
+            const sel = document.getElementById('heizNode');
+            if (!sel) return;
+            const prevValue = sel.value;
+            let html = '<option value="">' + t('noneOption') + '</option>';
+            for (const n of steckdosenNodes) {
+                html += `<option value="${n.id}">Node ${n.id}${n.online ? '' : ' (' + t('offlineSuffix') + ')'}</option>`;
+            }
+            sel.innerHTML = html;
+            if (heizPendingNodeId !== null) {
+                sel.value = String(heizPendingNodeId);
+                heizPendingNodeId = null;
+            } else if (prevValue) {
+                sel.value = prevValue;
+            }
+        }
+
+        function heizCapText(d) {
+            const cap = (Number(d.temp_max) - Number(d.abstand)).toFixed(1);
+            return heizL('Obergrenze: „Temperatur max“ der VPD-Regelung (' + Number(d.temp_max).toFixed(1) + ' °C) – die Heizung regelt höchstens auf ' + cap + ' °C, damit sie nicht gegen die Abluft arbeitet. Sie schaltet aus, sobald das Soll erreicht ist, und frühestens 60 s später wieder ein. Ohne gültige Zelttemperatur bleibt sie aus.',
+                         'Upper limit: "Temperature max" of the VPD control (' + Number(d.temp_max).toFixed(1) + ' °C) – the heater controls to at most ' + cap + ' °C so it does not work against the exhaust. It switches off as soon as the target is reached and back on 60 s later at the earliest. Without a valid tent temperature it stays off.');
+        }
+
+        // Felder nur beim ersten Laden fuellen (sonst wuerden Eingaben ueberschrieben); onlyHint = nur Hinweis neu
+        let heizConfigLoaded = false;
+        function loadHeizConfig(onlyHint) {
+            fetch('/api/heiz').then(r => r.json()).then(d => {
+                const hint = document.getElementById('heizCapHint');
+                if (hint) hint.textContent = heizCapText(d);
+                if (heizConfigLoaded || onlyHint) return;
+                document.getElementById('heizEnabled').checked = d.enabled;
+                document.getElementById('heizRelayBit').value  = d.target_relay_bit;
+                document.getElementById('heizSollTag').value   = (d.soll_tag / 10).toFixed(1);
+                document.getElementById('heizSollNacht').value = (d.soll_nacht / 10).toFixed(1);
+                document.getElementById('heizHyst').value      = (d.hyst / 10).toFixed(1);
+                heizPendingNodeId = d.target_node_id || null;
+                document.getElementById('heizNode').value = heizPendingNodeId !== null ? String(heizPendingNodeId) : '';
+                heizConfigLoaded = true;
+            }).catch(() => {});
+        }
+
+        function saveHeizConfigForm() {
+            const body = {
+                enabled:          document.getElementById('heizEnabled').checked,
+                target_node_id:   parseInt(document.getElementById('heizNode').value) || 0,
+                target_relay_bit: parseInt(document.getElementById('heizRelayBit').value),
+                soll_tag:         Math.round(parseFloat(document.getElementById('heizSollTag').value) * 10),
+                soll_nacht:       Math.round(parseFloat(document.getElementById('heizSollNacht').value) * 10),
+                hyst:             Math.round(parseFloat(document.getElementById('heizHyst').value) * 10),
+            };
+            const st = document.getElementById('heizSaveStatus');
+            fetch('/api/heiz/save', {
+                method: 'POST',
+                headers: {'Content-Type':'application/json'},
+                body: JSON.stringify(body)
+            }).then(r => r.json()).then(d => {
+                st.style.color = d.success ? '#27ae60' : '#dc3545';
+                st.textContent = d.success ? t('saved') : t('error');
+                if (d.success) { setTimeout(()=>st.textContent='',2000); loadHeizConfig(true); updateHeizStatus(); }
+            }).catch(() => { st.style.color='#dc3545'; st.textContent=t('connectionError'); });
+        }
+
+        function updateHeizStatus() {
+            fetch('/api/heiz').then(r => r.json()).then(d => {
+                const card = document.getElementById('heizStatusCard');
+                if (!card) return;
+                card.style.display = d.enabled ? 'block' : 'none';
+                if (!d.enabled) return;
+                const badge = document.getElementById('heizOutputBadge');
+                if (badge) {
+                    if (!d.temp_online) { badge.textContent = heizL('Kein Temperatur-Wert', 'No temperature value'); badge.style.background = '#dc3545'; }
+                    else if (d.target_node_id && d.node_state === -1) { badge.textContent = (d.output_on ? t('on') : t('off')) + ' — ' + t('socketOffline'); badge.style.background = '#dc3545'; }
+                    else if (d.warten) { badge.textContent = heizL('Pause (60 s)', 'Pause (60 s)'); badge.style.background = '#17a2b8'; }
+                    else { badge.textContent = d.output_on ? t('on') : t('off'); badge.style.background = d.output_on ? '#e67e22' : '#6c757d'; }
+                }
+                const nowEl = document.getElementById('heizStatusNow');
+                if (nowEl) nowEl.textContent = d.temp_online ? d.temp_now : '--';
+                const sollEl = document.getElementById('heizStatusSoll');
+                if (sollEl) sollEl.textContent = Number(d.soll).toFixed(1);
+                const unitEl = document.getElementById('heizStatusSollUnit');
+                if (unitEl) unitEl.textContent = '°C ' + heizL('Soll', 'target') + ' ' + (d.light_on ? '☀️' : '🌙') +
+                                                 (d.gedeckelt ? ' (' + heizL('max', 'max') + ')' : '');
             }).catch(() => {});
         }
 
@@ -6748,6 +7291,7 @@
                 updateRs485();
                 updateCo2Status();
                 updateHumidStatus();
+                updateHeizStatus();
                 updateFanStatus();
                 updateFlowMonStatus();
                 updateOutputStatus();
@@ -6762,6 +7306,7 @@
             }
         }, 2000);
         applyLangButtons();
+        applyThemeButton();
         applyOptionTranslations();
         updateData();
         updateVentile();
@@ -6769,6 +7314,7 @@
         updateRs485();
         updateCo2Status();
         updateHumidStatus();
+        updateHeizStatus();
         updateFanStatus();
         updateFlowMonStatus();
         updateManualDoseStatus();

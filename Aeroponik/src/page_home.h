@@ -128,6 +128,18 @@ R"rawliteral(
                     </div>
                 </div>
 
+                <!-- Zeltheizung (heizctrl.h) -->
+                <div class="status-box-info" id="heizStatusCard" style="display:none;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                        <strong>🔥 <span class="de">Zeltheizung</span><span class="en">Tent heater</span></strong>
+                        <span id="heizOutputBadge" style="background:#6c757d;color:white;padding:2px 10px;border-radius:10px;font-size:0.85em;">--</span>
+                    </div>
+                    <div class="status-pair" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:0.95em;margin-top:10px;">
+                        <div class="sensor-box" style="padding:8px;"><div class="sensor-value" style="font-size:1.4em;" id="heizStatusNow">--</div><div class="sensor-unit">°C <span class="de">Zelt</span><span class="en">tent</span></div></div>
+                        <div class="sensor-box" style="padding:8px;"><div class="sensor-value" style="font-size:1.4em;" id="heizStatusSoll">--</div><div class="sensor-unit" id="heizStatusSollUnit">°C Soll</div></div>
+                    </div>
+                </div>
+
                 <!-- DWC-Beleuchtungstimer (separates System, eigener Steckdosen-Ausgang) -->
                 <div class="status-box-info" id="dwcStatusCard" style="display:none;">
                     <div style="display:flex;justify-content:space-between;align-items:center;">

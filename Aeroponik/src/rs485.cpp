@@ -1113,6 +1113,17 @@ void rs485_set_fan_polling(bool enabled)    { fan_polling_enabled    = enabled; 
 void rs485_set_analog_polling(bool enabled) { analog_polling_enabled = enabled; }
 void rs485_set_lueft_polling(bool enabled)  { lueft_polling_enabled  = enabled; }
 
+bool rs485_is_polled(uint8_t addr) {
+    switch (addr) {
+        case RS485_ADDR_MS2:    return true;
+        case RS485_ADDR_LICHT:  return licht_polling_enabled;
+        case RS485_ADDR_FAN:    return fan_polling_enabled;
+        case RS485_ADDR_ANALOG: return analog_polling_enabled;
+        case RS485_ADDR_LUEFT:  return lueft_polling_enabled;
+        default:                return false;
+    }
+}
+
 uint8_t rs485_probe_fc03(uint8_t addr, uint16_t start, uint16_t count, uint8_t* out_buf, uint8_t max_len) {
     if (rs485_ota_busy()) return 0;   // Firmware-Update hat den Bus, nicht dazwischenfunken
     mb_state = MB_IDLE;  // evtl. laufende normale Abfrage nicht verwirren -- siehe loopRS485()

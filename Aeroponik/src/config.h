@@ -7,7 +7,7 @@
 // ========== Firmware-Version ==========
 // Bei jeder Änderung hochzählen — wird im Webinterface unter System angezeigt,
 // damit erkennbar ist ob ein Upload tatsächlich angekommen ist.
-#define FW_VERSION "1.26.3"
+#define FW_VERSION "1.27.1"
 
 // ========== WiFi Konfiguration ==========
 // SSID/Passwort des Heim-WLANs liegen NICHT mehr im Quellcode — siehe wifictrl.h.
@@ -226,7 +226,12 @@ extern bool USE_ACCESS_POINT;
 // Mengendosierung (1.23.0): Ventil schliesst nach einer Soll-Impulszahl statt nach Zeit
 #define EEPROM_MENGE_MAGIC_ADDR         600
 #define EEPROM_MENGE_MAGIC_BYTE         0x6D
-#define EEPROM_MENGE_BASE               601   // 9 Bytes (601-609): nach_menge, Soll-Impulse Licht Beh. 1-4, Dunkel Beh. 1-4; 610-639 frei
+#define EEPROM_MENGE_BASE               601   // 9 Bytes (601-609): nach_menge, Soll-Impulse Licht Beh. 1-4, Dunkel Beh. 1-4
+// Zeltheizung (1.27.0), siehe heizctrl.h
+#define EEPROM_HEIZ_MAGIC_ADDR          610
+#define EEPROM_HEIZ_MAGIC_BYTE          0x48
+#define EEPROM_HEIZ_BASE                611   // max. 12 Bytes (611-622); 623-639 frei
+#define EEPROM_HEIZ_SIZE                12
 #define VENTIL_MENGE_DEFAULT_IMP        40    // Soll-Impulse je Spruehvorgang (Standard)
 // Sicherheitslimit Ventil-offen-Zeit, falls die Sollmenge nicht erreicht wird (Duese zu,
 // Durchflussmesser defekt): 2x die aus dem gelernten Sollwert (Imp/s) erwartete Laufzeit,

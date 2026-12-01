@@ -137,6 +137,8 @@ void rs485_set_licht_polling(bool enabled);
 void rs485_set_fan_polling(bool enabled);
 void rs485_set_analog_polling(bool enabled);
 void rs485_set_lueft_polling(bool enabled);
+// Wird die Adresse aktuell gepollt? (MS2 0x20 und Lueftermodul 0x51 immer; fuer den Offline-Alarm)
+bool rs485_is_polled(uint8_t addr);
 
 // Diagnose: probiert eine einzelne Adresse direkt (FC03, blockierend, kurzer Timeout) --
 // umgeht die normale Poll-Zustandsmaschine bewusst, fuer Adress-/Baudraten-Scans bei

@@ -35,6 +35,7 @@
 #include "storage.h"
 #include "co2ctrl.h"
 #include "humidctrl.h"
+#include "heizctrl.h"
 #include "vpdctrl.h"
 #include "dwcctrl.h"
 #include "raumlichtctrl.h"
@@ -1989,6 +1990,125 @@ void handleApiHumidSave() {
     server.send(200, "application/json", "{\"success\":true}");
 }
 
+// ========== Zeltheizung (heizctrl.h) ==========
+// Steckdosen-Ausgang nach Zelttemperatur (MS2), Soll je Licht an/aus, hoechstens
+// HEIZ_ABSTAND_MAX_10 unter "Temperatur max" der VPD-Regelung (dort faehrt die Abluft hoch).
+// Temperatur <= Soll - Hysterese -> EIN, >= Soll -> AUS (sofort), Wiedereinschalten fruehestens
+// HEIZ_MIN_AUS_MS nach dem Ausschalten. Ohne gueltige Zelttemperatur: AUS.
+
+static bool     heizOutputOn    = false;
+static uint32_t heizLastOff     = 0;      // millis() beim letzten Ausschalten (0 = noch nie)
+static bool     heizWarten      = false;  // Bedarf da, Mindest-Auszeit laeuft noch (Anzeige)
+static bool     heizForceCheck  = false;
+
+static float heizSollAktuell(bool* gedeckelt = nullptr) {
+    float soll = (lichtAnCached ? heizConfig.soll_tag : heizConfig.soll_nacht) / 10.0f;
+    float cap  = vpdConfig.temp_max - HEIZ_ABSTAND_MAX_10 / 10.0f;
+    if (gedeckelt) *gedeckelt = soll > cap;
+    return soll > cap ? cap : soll;
+}
+
+// Setzt nur das eine Bit des Ziel-Nodes; true = Zustand stimmt bzw. Befehl gesendet
+static bool heizSchalte(uint8_t node, uint8_t bit, bool on) {
+    int idx = findNodeIndex(node);
+    if (idx < 0 || !espnow_nodes[idx].online) return false;
+    bit &= 0x03;
+    uint8_t mask = nodeData[idx].relay_mask;
+    uint8_t want = on ? (mask | (1 << bit)) : (mask & ~(1 << bit));
+    if (want == mask) return true;
+    return espnow_send_relay_mask(node, want);
+}
+
+void loopHeizCtrl() {
+    static uint32_t last_check = 0;
+    static bool     offPending = false;   // nach dem Deaktivieren Steckdose noch sicher ausschalten
+    if (!heizConfig.enabled) {
+        heizOutputOn = false;
+        heizWarten   = false;
+        if (offPending && millis() - last_check >= 5000) {
+            last_check = millis();
+            if (heizSchalte(heizConfig.target_node_id, heizConfig.target_relay_bit, false)) offPending = false;
+        }
+        return;
+    }
+    offPending = true;
+    // Erst den echten Lichtstatus abwarten (sonst kurz das Tag-Soll nach dem Start)
+    if (!lichtStatusBekannt && millis() < 30000) return;
+    if (!heizForceCheck && millis() - last_check < 5000) return;
+    heizForceCheck = false;
+    last_check = millis();
+
+    const Rs485SensorData& ms2 = rs485_get_ms2();
+    bool  ok   = ms2_klima_ok(ms2);
+    float soll = heizSollAktuell();
+    bool  want = heizOutputOn;
+    if (!ok)                                                  want = false;
+    else if (ms2.temp_c >= soll)                              want = false;
+    else if (ms2.temp_c <= soll - heizConfig.hyst / 10.0f)    want = true;
+    // sonst: Zustand halten (Hysterese-Band)
+
+    heizWarten = false;
+    if (want && !heizOutputOn && heizLastOff != 0 && millis() - heizLastOff < HEIZ_MIN_AUS_MS) {
+        want = false;
+        heizWarten = true;
+    }
+    if (want != heizOutputOn) {
+        heizOutputOn = want;
+        if (!want) heizLastOff = millis();
+        if (ok) dbgPrintf("[HEIZ] -> %s (Zelt %.1f °C, Soll %.1f °C)\n", want ? "EIN" : "AUS", ms2.temp_c, soll);
+        else    dbgPrintln("[HEIZ] -> AUS (keine gueltige Zelttemperatur)");
+    }
+    heizSchalte(heizConfig.target_node_id, heizConfig.target_relay_bit, heizOutputOn);
+}
+
+void handleApiHeizGet() {
+    JsonDocument doc;
+    bool gedeckelt = false;
+    float soll = heizSollAktuell(&gedeckelt);
+    doc["enabled"]          = heizConfig.enabled;
+    doc["target_node_id"]   = heizConfig.target_node_id;
+    doc["target_relay_bit"] = heizConfig.target_relay_bit;
+    doc["soll_tag"]         = heizConfig.soll_tag;     // Zehntel °C
+    doc["soll_nacht"]       = heizConfig.soll_nacht;
+    doc["hyst"]             = heizConfig.hyst;
+    doc["output_on"]        = heizOutputOn;
+    doc["warten"]           = heizWarten;
+    doc["node_state"]       = steckdoseRelais(heizConfig.target_node_id, heizConfig.target_relay_bit);   // -1 = offline
+    const Rs485SensorData& ms2 = rs485_get_ms2();
+    doc["temp_online"]      = ms2_klima_ok(ms2);
+    if (ms2_klima_ok(ms2)) doc["temp_now"] = serialized(String(ms2.temp_c, 1));
+    doc["light_on"]         = lichtAnCached;
+    doc["soll"]             = serialized(String(soll, 1));
+    doc["gedeckelt"]        = gedeckelt;
+    doc["temp_max"]         = serialized(String(vpdConfig.temp_max, 1));   // VPD "Temperatur max"
+    doc["abstand"]          = serialized(String(HEIZ_ABSTAND_MAX_10 / 10.0f, 1));
+    String response;
+    serializeJson(doc, response);
+    server.send(200, "application/json", response);
+}
+
+void handleApiHeizSave() {
+    if (server.method() != HTTP_POST) { server.send(405); return; }
+    JsonDocument doc;
+    deserializeJson(doc, server.arg("plain"));
+    uint8_t oldNode = heizConfig.target_node_id, oldBit = heizConfig.target_relay_bit;
+    if (doc["enabled"].is<bool>())          heizConfig.enabled          = doc["enabled"];
+    if (doc["target_node_id"].is<int>())    heizConfig.target_node_id   = constrain((int)doc["target_node_id"],   0, 254);
+    if (doc["target_relay_bit"].is<int>())  heizConfig.target_relay_bit = constrain((int)doc["target_relay_bit"], 0, 3);
+    if (doc["soll_tag"].is<int>())          heizConfig.soll_tag         = constrain((int)doc["soll_tag"],   50, 350);
+    if (doc["soll_nacht"].is<int>())        heizConfig.soll_nacht       = constrain((int)doc["soll_nacht"], 50, 350);
+    if (doc["hyst"].is<int>())              heizConfig.hyst             = constrain((int)doc["hyst"], 1, 50);
+    // Ausgang gewechselt, waehrend die Heizung lief -> alten Ausgang ausschalten
+    if (heizOutputOn && (oldNode != heizConfig.target_node_id || oldBit != heizConfig.target_relay_bit)) {
+        heizSchalte(oldNode, oldBit, false);
+        heizOutputOn = false;
+        heizLastOff  = millis();
+    }
+    saveHeizConfig();
+    heizForceCheck = true;
+    server.send(200, "application/json", "{\"success\":true}");
+}
+
 // ========== DWC-Beleuchtungstimer ==========
 // Einfacher Ein/Aus-Timer (kein Dawn/Dusk-Ramp wie beim Haupt-Scheduler) fuer ein separates
 // DWC-System, geschaltet ueber einen Ausgang eines ESP-NOW-Steckdosen-Nodes.
@@ -2225,7 +2345,7 @@ void handleApiLueftmodulSave() {
 #define NOTIFY_NODE_DELAY_MS (2UL * 60000UL)  // ESP-NOW-Node: so lange offline, bevor gemeldet wird
 
 struct NotifyAlertState { bool aktiv = false; unsigned long lastSentMs = 0; bool problem = false; unsigned long problemSinceMs = 0; };
-static NotifyAlertState alertNetz, alertSensor, alertFeuchte, alertTemperatur, alertTank, alertLueft, alertNodes, alertVpd;
+static NotifyAlertState alertNetz, alertSensor, alertFeuchte, alertTemperatur, alertTank, alertLueft, alertNodes, alertVpd, alertBus;
 
 // Alarm "Verbindung" (WLAN-Ausfall, ESP-NOW-Node offline). Eigener NVS-Eintrag statt
 // NotifyConfig, weil dessen EEPROM-Block keinen Platz mehr fuer ein weiteres Feld hat.
@@ -2356,6 +2476,7 @@ void loopNotify() {
             if (n.node_type == NODE_TYPE_EC_METER) continue;   // Handgeraet, meist ausgeschaltet
             nodeProblem += String(nodeTypName(n.node_type)) + " (Node " + String(n.node_id) + ")";
             if (humidConfig.enabled && humidConfig.target_node_id == n.node_id)         nodeProblem += ", Befeuchter";
+            if (heizConfig.enabled && heizConfig.target_node_id == n.node_id)           nodeProblem += ", Heizung";
             if (co2Config.enabled && co2Config.target_node_id == n.node_id)             nodeProblem += ", CO2";
             if (dwcConfig.enabled && dwcConfig.target_node_id == n.node_id)             nodeProblem += ", DWC-Licht";
             if (raumlichtConfig.target_node_id == n.node_id)                            nodeProblem += ", Raumlicht";
@@ -2364,6 +2485,33 @@ void loopNotify() {
         checkAlert(alertNodes, notifyVerbindungEnabled, nodeProblem.length() > 0,
                    "📡 Funk-Gerät nicht erreichbar, Schaltbefehle kommen nicht an:\n" + nodeProblem,
                    "✅ Alle Funk-Geräte wieder erreichbar.", NOTIFY_NODE_DELAY_MS);
+    }
+
+    // RS485-Module antworten nicht (29.11.2026: das Multimodul hing 2,5 h, ohne dass eine Meldung
+    // kam). Erwartet wird ein Modul, wenn es gepollt wird UND laut Konfiguration vorhanden ist oder
+    // seit dem Start schon einmal geantwortet hat -- so gibt es keinen Dauer-Alarm fuer Hardware,
+    // die es gar nicht gibt (MS2/Lueftermodul werden immer gepollt). Eine einzige Antwort setzt die
+    // Wartezeit zurueck. Waehrend eines Modul-Updates ruht die Pruefung (Polling pausiert).
+    if (!rs485_ota_busy()) {
+        static bool seen[5] = {false, false, false, false, false};
+        struct BusDev { uint8_t addr; bool online; bool configured; const char* name; };
+        const BusDev devs[5] = {
+            {RS485_ADDR_MS2,    rs485_get_ms2().online,    false,                   "Zeltsensor (MS2, 0x20)"},
+            {RS485_ADDR_LUEFT,  rs485_get_lueft().online,  lueftmodulConfig.enabled, "Zeltlüfter-Modul (0x51)"},
+            {RS485_ADDR_LICHT,  rs485_get_licht().online,  true,                    "Lichtx4 (0x40)"},
+            {RS485_ADDR_FAN,    rs485_get_fan().online,    true,                    "Abluftlüfter MARS (Adresse 6)"},
+            {RS485_ADDR_ANALOG, rs485_get_analog().online, true,                    "Analogmodul (0x50)"},
+        };
+        String busProblem = "";
+        for (uint8_t i = 0; i < 5; i++) {
+            if (devs[i].online) seen[i] = true;
+            if (!rs485_is_polled(devs[i].addr) || devs[i].online) continue;
+            if (devs[i].configured || seen[i]) busProblem += String(devs[i].name) + "\n";
+        }
+        checkAlert(alertBus, notifyVerbindungEnabled, busProblem.length() > 0,
+                   "🔌 RS485-Modul antwortet seit über 2 min nicht:\n" + busProblem +
+                   "Hilft ein Neustart der Steuerung nicht, das Modul kurz stromlos machen.",
+                   "✅ Alle RS485-Module antworten wieder.", NOTIFY_NODE_DELAY_MS);
     }
 
     if (lueftmodulConfig.enabled && lueftmodulConfig.monitor_enabled) {
@@ -3191,6 +3339,7 @@ void setup() {
   loadCo2Config();
   loadFlowMonitorConfig();
   loadHumidConfig();
+  loadHeizConfig();
   loadVpdConfig();
   loadDwcConfig();
   loadRaumlichtConfig();
@@ -3380,6 +3529,8 @@ void setup() {
   server.on("/api/co2/save",        HTTP_POST, handleApiCo2Save);
   server.on("/api/humid",           HTTP_GET,  handleApiHumidGet);
   server.on("/api/humid/save",      HTTP_POST, handleApiHumidSave);
+  server.on("/api/heiz",            HTTP_GET,  handleApiHeizGet);
+  server.on("/api/heiz/save",       HTTP_POST, handleApiHeizSave);
   server.on("/api/vpd",             HTTP_GET,  handleApiVpdGet);
   server.on("/api/vpd/save",        HTTP_POST, handleApiVpdSave);
   server.on("/api/dwc",             HTTP_GET,  handleApiDwcGet);
@@ -3850,6 +4001,7 @@ void loop() {
   loopCo2Ctrl();
   loopVpdCtrl();     // vor Befeuchter/Luefter: liefert deren Vorgaben bei aktiver VPD-Regelung
   loopHumidCtrl();
+  loopHeizCtrl();
   loopDwcCtrl();
   loopGehaeuseFan();
   loopFanCtrl();
@@ -3935,6 +4087,8 @@ void loop() {
       e.fanRpm      = fan.rpm;
       e.co2Ausgang    = co2OutputOn;
       e.humidAusgang  = humidOutputOn;
+      e.heizAusgang   = heizConfig.enabled && heizOutputOn;
+      e.heizSteckdose = heizConfig.enabled ? steckdoseRelais(heizConfig.target_node_id, heizConfig.target_relay_bit) : -1;
       for (uint8_t i = 0; i < BEHAELTER_ANZAHL; i++) {
         e.flowValid[i]   = flowMonitorState.log_pending[i];
         e.flowImpulse[i] = flowMonitorState.last_cycle_pulses[i];
