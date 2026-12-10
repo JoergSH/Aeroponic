@@ -15,8 +15,12 @@ static InputWish pending = wish;
 static uint32_t pendingSince = 0;
 
 void input_begin() {
-    analogSetPinAttenuation(INPUT_ADC_PIN, ADC_11db);   // bis ~2,9 V am Pin
-    pinMode(INPUT_ADC_PIN, INPUT);
+    // Erst den ADC-Kanal anlegen (erste Messung), dann die Daempfung -- umgekehrt meldet der Core
+    // "Pin is not configured as analog channel". 11 dB = bis ~2,9 V am Pin (ohnehin Standard).
+    // Unbeschaltet (ohne Spannungsteiler) schwebt der Eingang und zeigt Phantasiewerte -- nur von
+    // Belang mit Steuerquelle "Steuereingang", dann gehoert der Teiler (12 k nach GND) ohnehin dran.
+    analogReadMilliVolts(INPUT_ADC_PIN);
+    analogSetPinAttenuation(INPUT_ADC_PIN, ADC_11db);
 }
 
 uint32_t input_mv() { return (uint32_t)(avgMv + 0.5f); }

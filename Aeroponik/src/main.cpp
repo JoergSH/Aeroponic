@@ -2730,7 +2730,9 @@ void loopNotify() {
         // Entfeuchter meldet einen Fehler (38 = Wasser voll -- bei Schlauchablauf: Schlauch
         // verstopft/geknickt) oder sein Node bekommt keine Antwort vom Geraet (Kabel, Stromausfall)
         String m = "";
-        if (entfConfig.modus != ENTF_MODUS_AUS && entfStatus.has && espnow_node_online(entfConfig.node_id)) {
+        // Haken "Telegram-Meldungen" an der Node-Karte aus -> auch keine Geraetefehler (seit 1.29.3)
+        if (entfConfig.modus != ENTF_MODUS_AUS && entfStatus.has && espnow_node_online(entfConfig.node_id) &&
+            nodeNotifyEnabled(entfConfig.node_id)) {
             if (!(entfStatus.flags & DEHUM_F_UART_OK))
                 m = "Node bekommt keine Antwort vom Gerät (Kabel/Stecker, Gerät ohne Strom?)";
             else if (entfStatus.err == 38)

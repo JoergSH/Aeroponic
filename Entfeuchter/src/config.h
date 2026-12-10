@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#define FW_VERSION "2.1.0"
+#define FW_VERSION "2.1.1"
 
 // Hotspot zum Einrichten, wenn kein WLAN gespeichert ist oder der Router nicht erreichbar ist
 #define AP_SSID      "Entfeuchter-Setup"

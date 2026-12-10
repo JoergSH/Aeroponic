@@ -96,4 +96,7 @@ def release(target, source, env):
         print("fw_release: keine FW_VERSION gefunden -- Datei ohne Versionsanhang")
 
 
-env.AddPostAction("buildprog", release)
+# An die Dateien selbst gehaengt (nicht an "buildprog"): so laeuft es bei jedem Build, der die
+# Firmware neu erzeugt -- auch bei "Upload". RP2040: die .uf2 entsteht nach der .bin, daher beide.
+env.AddPostAction("$BUILD_DIR/${PROGNAME}.bin", release)
+env.AddPostAction("$BUILD_DIR/${PROGNAME}.uf2", release)

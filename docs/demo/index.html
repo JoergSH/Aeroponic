@@ -2,7 +2,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-    <script>window.DEMO_FW = '1.29.2';</script>
+    <script>window.DEMO_FW = '1.29.3';</script>
     <script>
 // mock.js - Demo-Modus fuer die Aeroponik-Weboberflaeche (GitHub Pages)
 // Ersetzt window.fetch fuer alle /api/...-Aufrufe durch eine Simulation im Browser.
@@ -1191,7 +1191,7 @@
     <script data-goatcounter="https://growcenter.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 </head>
 <body>
-<div id="demoBanner" style="position:sticky;top:0;z-index:9999;margin:-20px -20px 16px;padding:8px 14px;background:#fff3cd;border-bottom:2px solid #f0ad4e;color:#856404;font-size:0.9em;text-align:center;"><b>DEMO</b> &ndash; <span class="de">simulierte Werte, keine echte Anlage. Änderungen gelten nur in diesem Tab und sind nach dem Neuladen weg.</span><span class="en">simulated values, no real system. Changes only apply in this tab and are gone after reloading.</span> &middot; Firmware 1.29.2</div>
+<div id="demoBanner" style="position:sticky;top:0;z-index:9999;margin:-20px -20px 16px;padding:8px 14px;background:#fff3cd;border-bottom:2px solid #f0ad4e;color:#856404;font-size:0.9em;text-align:center;"><b>DEMO</b> &ndash; <span class="de">simulierte Werte, keine echte Anlage. Änderungen gelten nur in diesem Tab und sind nach dem Neuladen weg.</span><span class="en">simulated values, no real system. Changes only apply in this tab and are gone after reloading.</span> &middot; Firmware 1.29.3</div>
 
     <div class="container">
         <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:14px;margin-bottom:10px;">
@@ -4714,7 +4714,7 @@
                 pairBtn: 'Koppeln',
                 unpairBtn: 'Entkoppeln',
                 umwaelzManuell: m => 'manuell · noch ' + m + ' min',
-                nodeNotify: 'Telegram-Meldung, wenn dieser Node offline ist',
+                nodeNotify: 'Telegram-Meldungen von diesem Node (offline, Gerätefehler)',
                 unpairConfirm: id => 'Node ' + id + ' entkoppeln? Er wird danach von dieser Steuerung ignoriert und kann an einer anderen gekoppelt werden.',
                 idConflict: 'ID schon vergeben',
                 noNodeId: 'Node ohne ID',
@@ -4828,7 +4828,7 @@
                 pairBtn: 'Pair',
                 unpairBtn: 'Unpair',
                 umwaelzManuell: m => 'manual · ' + m + ' min left',
-                nodeNotify: 'Telegram alert when this node is offline',
+                nodeNotify: 'Telegram alerts from this node (offline, device errors)',
                 unpairConfirm: id => 'Unpair node ' + id + '? This controller will ignore it afterwards and it can be paired with another one.',
                 idConflict: 'ID already in use',
                 noNodeId: 'Node without ID',
