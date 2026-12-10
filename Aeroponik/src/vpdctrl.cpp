@@ -6,7 +6,7 @@
 #include <math.h>
 
 VpdConfig vpdConfig;
-VpdState  vpdState = { false, 0, 0, 0, 0, false, false, -1, VPD_R_SENSOR, false, 0, 0 };
+VpdState  vpdState = { false, 0, 0, 0, 0, false, false, false, -1, VPD_R_SENSOR, false, 0, 0 };
 
 // Richtwerte (kPa Blatt-VPD) je Wachstumsphase: { Tag min, Tag max, Nacht min, Nacht max }
 // Seit 1.26.1 jeweils +-0,1 kPa um die Mitte (vorher 0,4 kPa breit -- zu grob)
@@ -27,6 +27,17 @@ static const float PHASE_BANDS[VPD_PHASE_COUNT - 1][4] = {
 #define HUMID_PULSE_OFF_MS   120000UL
 #define FAN_STEP_MAX         5.0f                // % pro Regelschritt (5 s)
 #define FAN_UP_STEP_MAX      1.0f                // % pro Regelschritt (5 s) beim Hochfahren
+// Ohne Befeuchter (seit 1.27.4): Abluft im Band halten und nur langsam nachfuehren. Die Feuchte im
+// Zelt reagiert in 2-3 min auf die Abluft, der MARS hat effektiv nur 25-35 % Spielraum -- mit den
+// schnellen Schritten oben pendelte das VPD (Log 04.12.) im 10-min-Takt zwischen "zu feucht"
+// (Abluft 35 %) und oberer Bandhaelfte (Abluft runter bis in den Taktbetrieb, Feuchte +8 %),
+// die Heizung lief jedes Mal gegen die Abluft an.
+#define FAN_SLOW_STEP_MAX    0.25f               // % pro Regelschritt (5 s) = 3 %/min
+// Entfeuchter (seit 1.29.0): er trocknet, ohne Waerme und CO2 aus dem Zelt zu blasen -- bei "zu feucht"
+// bekommt er deshalb zuerst die Chance. Die Abluft faehrt erst hoch, wenn er schon so lange am
+// Stueck laeuft und es trotzdem zu feucht ist; im Band gibt sie langsam Richtung Minimum nach.
+#define DEHUM_FAN_WAIT_S     600
+#define FAN_DEHUM_YIELD      0.1f                // % pro Regelschritt (5 s) = 1,2 %/min
 
 // ---------- EEPROM (feldweise, kein Struct-Padding im Spiel) ----------
 void saveVpdConfig() {
@@ -133,13 +144,15 @@ void vpdUpdate(const VpdInputs& in) {
 
     VpdState& s = vpdState;
     if (!vpdConfig.enabled) {
-        s.valid = false; s.humidWant = false; s.humidDemand = false; s.fanPct = -1; s.reasons = 0; s.outOfBand = false;
+        s.valid = false; s.humidWant = false; s.humidDemand = false; s.dehumDemand = false; s.fanPct = -1; s.reasons = 0; s.outOfBand = false;
         vpdReset();
         return;
     }
     if (!in.klimaOk) {
         // Ohne Messwert: Befeuchter sicherheitshalber aus, Luefter behaelt seinen letzten Wert
-        s.valid = false; s.humidWant = false; s.humidDemand = false; s.fanPct = -1; s.reasons = VPD_R_SENSOR; s.outOfBand = false;
+        // Entfeuchter: Vorlauf darf weiterlaufen, sonst aus (ohne Messwert nicht blind trocknen)
+        s.valid = false; s.humidWant = false; s.humidDemand = false; s.dehumDemand = in.dehumAvail && in.dehumPre;
+        s.fanPct = -1; s.reasons = VPD_R_SENSOR; s.outOfBand = false;
         return;
     }
 
@@ -196,19 +209,44 @@ void vpdUpdate(const VpdInputs& in) {
     s.humidWant = s.humidDemand &&
                   (now - humidPulseMs) % (HUMID_PULSE_ON_MS + HUMID_PULSE_OFF_MS) < HUMID_PULSE_ON_MS;
 
+    // ---- Entfeuchter: an im unteren Viertel des Bandes, aus im oberen Viertel ----
+    // Zu warm: aus (er heizt), die Abluft uebernimmt -- ausser die Feuchtegrenze ist erreicht.
+    // Vorlauf um den Sonnenuntergang: an, damit die Feuchte beim Abkuehlen nicht hochschiesst.
+    {
+        bool want = s.dehumDemand;
+        if (!in.dehumAvail)                        want = false;
+        else if (humLimit)                         want = true;
+        else if (in.tempC >= vpdConfig.temp_max)   want = false;
+        else if (tooDry)                           want = false;
+        else if (in.dehumPre)                      want = true;
+        else if (v < curLo + 0.25f * w)            want = true;
+        else if (v > mid + 0.25f * w)              want = false;
+        s.dehumDemand = want;
+        if (in.dehumAvail && in.dehumPre) r |= VPD_R_PRE_DUSK;
+    }
+    const bool dehumWaitFan = in.dehumAvail && s.dehumDemand && !(in.dehumOn && in.dehumOnS >= DEHUM_FAN_WAIT_S);
+
     // ---- Abluftluefter: schrittweise (integrierend) im Band halten, Grenzen haben Vorrang ----
     float scale = dtS / 5.0f;
     const bool cold = in.tempC <= vpdConfig.temp_min;
+    const bool slow = !in.humidAvail;   // ohne Befeuchter: ruhig regeln, im Band halten
     if (tooHumid) {
         bool roomWet = in.roomOk && s.roomAbsHum >= s.tentAbsHum * 0.95f;
         if (cold)                r |= VPD_R_COLD;        // nicht weiter auskuehlen
         else if (roomWet)        r |= VPD_R_ROOM_WET;    // mehr Abluft bringt keine trockenere Luft
         else if (in.co2Dosing)   r |= VPD_R_CO2;         // CO2 nicht rausblasen
+        else if (dehumWaitFan)   r |= VPD_R_DEHUM;       // erst den Entfeuchter arbeiten lassen
+        else if (slow)           fanCmd += fminf(fmaxf((curLo - v) * 2.5f, 0.05f), FAN_SLOW_STEP_MAX) * scale;
         // sanft hoch (max. 1 %/5 s = 12 %/min): nach einem Feuchte-Ueberschwinger nicht gleich
-        // mit Hoechstdrehzahl das halbe Zelt austauschen -- unter 25 % laeuft der MARS ohnehin im Takt
+        // mit Hoechstdrehzahl das halbe Zelt austauschen -- unter 28 % laeuft der MARS ohnehin im Takt
         else fanCmd += fminf(fmaxf((curLo - v) * 10.0f, 0.3f), FAN_UP_STEP_MAX) * scale;
     } else if (tooDry) {
-        fanCmd -= fminf(fmaxf((v - curHi) * 50.0f, 1.0f), FAN_STEP_MAX) * scale;
+        if (slow) fanCmd -= fminf(fmaxf((v - curHi) * 2.5f, 0.05f), FAN_SLOW_STEP_MAX) * scale;
+        else      fanCmd -= fminf(fmaxf((v - curHi) * 50.0f, 1.0f), FAN_STEP_MAX) * scale;
+    } else if (slow) {
+        // Im Band: Abluft halten -- es gibt keinen Befeuchter, dem sie Platz machen muesste.
+        // Laeuft der Entfeuchter und liegt das VPD in der oberen Haelfte, gibt sie langsam nach.
+        if (in.dehumAvail && in.dehumOn && v > mid) fanCmd -= FAN_DEHUM_YIELD * scale;
     } else if (s.humidDemand || v > mid) {
         // Obere Bandhaelfte (Richtung zu trocken) oder Befeuchter laeuft: Abluft zuruecknehmen,
         // bevor/statt Feuchte nachzuliefern -- je weiter ueber der Mitte, desto schneller

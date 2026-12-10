@@ -7,7 +7,7 @@
 // ========== Firmware-Version ==========
 // Bei jeder Änderung hochzählen — wird im Webinterface unter System angezeigt,
 // damit erkennbar ist ob ein Upload tatsächlich angekommen ist.
-#define FW_VERSION "1.27.3"
+#define FW_VERSION "1.29.2"
 
 // ========== WiFi Konfiguration ==========
 // SSID/Passwort des Heim-WLANs liegen NICHT mehr im Quellcode — siehe wifictrl.h.
@@ -230,7 +230,16 @@ extern bool USE_ACCESS_POINT;
 // Zeltheizung (1.27.0), siehe heizctrl.h
 #define EEPROM_HEIZ_MAGIC_ADDR          610
 #define EEPROM_HEIZ_MAGIC_BYTE          0x48
-#define EEPROM_HEIZ_BASE                611   // max. 12 Bytes (611-622); 623-639 frei
+#define EEPROM_HEIZ_BASE                611   // max. 12 Bytes (611-622)
+// Nur-Pumpe-Modus (seit FW 1.28.0): alle Duesen haengen direkt an der Pumpe, keine Ventile
+#define EEPROM_NURPUMPE_MAGIC_ADDR      623
+#define EEPROM_NURPUMPE_MAGIC_BYTE      0xA7
+#define EEPROM_NURPUMPE_BASE            624   // 5 Bytes (624-628): Modus, Spruehzeit s / Pause min Licht, dto. Dunkel
+// Entfeuchter (seit FW 1.29.0), siehe EntfConfig in entfctrl.h
+#define EEPROM_ENTF_MAGIC_ADDR          629
+#define EEPROM_ENTF_MAGIC_BYTE          0xE7
+#define EEPROM_ENTF_BASE                630   // 10 Bytes (630-639) -- EEPROM damit voll
+#define EEPROM_ENTF_SIZE                10
 #define EEPROM_HEIZ_SIZE                12
 #define VENTIL_MENGE_DEFAULT_IMP        40    // Soll-Impulse je Spruehvorgang (Standard)
 // Sicherheitslimit Ventil-offen-Zeit, falls die Sollmenge nicht erreicht wird (Duese zu,

@@ -120,6 +120,8 @@ R"rawliteral(
                     { id: 'fan',    col: 'LuefterLeistung_%', de: 'Lüfter',         en: 'Fan',               panel: 'act',   color: '#95a5a6', on: false, unit: '%',   dec: 0 },
                     { id: 'humOut', col: 'HumidAusgang',      de: 'Befeuchter',     en: 'Humidifier',        panel: 'act',   color: '#3498db', on: false, state: true },
                     { id: 'heizOut', col: 'HeizAusgang',      de: 'Heizung',        en: 'Heater',            panel: 'act',   color: '#e67e22', on: false, state: true },
+                    { id: 'entfOn', col: 'EntfLaeuft',        de: 'Entfeuchter',    en: 'Dehumidifier',      panel: 'act',   color: '#16a085', on: false, state: true },
+                    { id: 'entfH',  col: 'EntfFeuchte_%',     de: 'Entfeuchter (Gerät)', en: 'Dehumidifier (device)', panel: 'hum', color: '#48c9b0', on: false, unit: '%', dec: 0 },
                     { id: 'co2Out', col: 'CO2Ausgang',        de: 'CO₂-Ventil',     en: 'CO₂ valve',         panel: 'act',   color: '#7f8c8d', on: false, state: true },
                     { id: 'wlan',   col: 'WLAN_dBm',          de: 'WLAN',           en: 'WiFi',              panel: 'diag',  color: '#2c3e50', on: false, unit: 'dBm', dec: 0 },
                     { id: 'ms2to',  col: 'MS2_Timeouts',      de: 'Zelt-Sensor Timeouts', en: 'Tent sensor timeouts', panel: 'diag', color: '#c0392b', on: false, unit: '', dec: 0, right: true, min0: true }

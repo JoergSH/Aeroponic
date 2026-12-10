@@ -102,6 +102,41 @@ R"rawliteral(
 
             <!-- Ventile-Konfiguration -->
             <h3 class="section-heading">🚿 <span class="de">Ventile-Konfiguration</span><span class="en">Valve Configuration</span></h3>
+            <!-- Betriebsart (seit FW 1.28.0): Ventilbetrieb wie bisher oder "Nur Pumpe" (alle Duesen
+                 direkt an der Pumpe, Pumpe nach Spruehzeit an/aus, keine Ventile, keine Ueberwachung) -->
+            <div style="margin-bottom:15px; padding:12px; background:#e8f5e9; border-radius:8px; border-left:4px solid #28a745;">
+                <label><span class="de">Betriebsart</span><span class="en">Operating mode</span>:
+                    <select id="bewModus" onchange="updateBewModus();saveVentilConfig()" style="padding:4px;">
+                        <option value="0" class="i18n-opt" data-de="Ventile (Behälter einzeln, mit Überwachung)" data-en="Valves (reservoirs one by one, monitored)">Ventile (Behälter einzeln, mit Überwachung)</option>
+                        <option value="1" class="i18n-opt" data-de="Nur Pumpe (alle Düsen gleichzeitig)" data-en="Pump only (all nozzles at once)">Nur Pumpe (alle Düsen gleichzeitig)</option>
+                    </select>
+                </label>
+                <div id="nurPumpeFields" style="display:none;margin-top:10px;">
+                    <div style="font-size:0.82em;color:#888;margin-bottom:4px;"><span class="de">☀ Lichtphase</span><span class="en">☀ Light phase</span></div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:400px;margin-bottom:10px;">
+                        <label style="font-size:0.9em;"><span class="de">Sprühzeit (s)</span><span class="en">Spray time (s)</span><br>
+                            <input type="number" id="npSpray" min="1" max="120" style="width:100%;padding:4px;" onchange="saveVentilConfig()"></label>
+                        <label style="font-size:0.9em;"><span class="de">Pausenzeit (min)</span><span class="en">Pause time (min)</span><br>
+                            <input type="number" id="npPause" min="1" max="60" style="width:100%;padding:4px;" onchange="saveVentilConfig()"></label>
+                    </div>
+                    <div style="font-size:0.82em;color:#888;margin-bottom:4px;"><span class="de">🌙 Dunkelphase</span><span class="en">🌙 Dark phase</span></div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:400px;margin-bottom:10px;">
+                        <label style="font-size:0.9em;"><span class="de">Sprühzeit (s)</span><span class="en">Spray time (s)</span><br>
+                            <input type="number" id="npSprayDunkel" min="1" max="120" style="width:100%;padding:4px;" onchange="saveVentilConfig()"></label>
+                        <label style="font-size:0.9em;"><span class="de">Pausenzeit (min)</span><span class="en">Pause time (min)</span><br>
+                            <input type="number" id="npPauseDunkel" min="1" max="60" style="width:100%;padding:4px;" onchange="saveVentilConfig()"></label>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                        <button id="npJetztBtn" onclick="nurPumpeJetzt()" style="background:#17a2b8;color:white;border:none;padding:6px 12px;border-radius:4px;cursor:pointer;font-size:0.85em;">💧 <span class="de">Jetzt sprühen</span><span class="en">Spray now</span></button>
+                        <span id="npStatus" style="font-size:0.85em;color:#555;"></span>
+                    </div>
+                    <div style="font-size:0.78em;color:#888;margin-top:6px;">
+                        <span class="de">Alle Düsen hängen direkt an der Pumpe: sie läuft die Sprühzeit lang, danach folgt die Pause. Die Ventile bleiben zu, Druckaufbau und Düsen-Überwachung sind aus. Die Einstellungen des Ventilbetriebs bleiben gespeichert.</span>
+                        <span class="en">All nozzles are connected directly to the pump: it runs for the spray time, then pauses. The valves stay closed, pressure build-up and nozzle monitoring are off. The valve-mode settings are kept.</span>
+                    </div>
+                </div>
+            </div>
+            <div id="ventilModusFields">
             <div style="margin-bottom:15px; padding:12px; background:#f0f8ff; border-radius:8px; border-left:4px solid #17a2b8;">
                 <div>
                     <label><span class="de">Druckaufbau (Vorlauf)</span><span class="en">Pressure build-up</span>: <input type="number" id="druckaufbau" min="0" max="30" style="width:55px;" onchange="saveVentilConfig()"> s</label>
@@ -174,6 +209,7 @@ R"rawliteral(
             </div>
 
             <div id="behaelterCards" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:15px;"></div>
+            </div><!-- /ventilModusFields -->
 
             <div style="text-align:center; margin-top:20px;">
                 <button class="button button-on" onclick="saveVentilConfig()">💾 <span class="de">Speichern</span><span class="en">Save</span></button>

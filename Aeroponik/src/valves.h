@@ -36,6 +36,15 @@ struct VentilConfig {
                               // menge_imp Durchfluss-Impulse gezählt sind (statt nach
                               // oeffnungszeit_s). Die dabei gemessene Laufzeit überwacht
                               // flowmonitor.cpp; Sicherheitslimit siehe ventilMengeLimitMs().
+  // Nur-Pumpe-Modus (seit FW 1.28.0): alle Duesen haengen direkt an der Pumpe und spruehen
+  // gemeinsam. Die Pumpe laeuft np_spruehen_s Sekunden, dann np_pause_min Minuten Pause --
+  // keine Ventile, kein Druckaufbau, keine Duesen-Ueberwachung. Die Einstellungen des
+  // Ventilbetriebs oben bleiben gespeichert und gelten wieder, sobald nur_pumpe aus ist.
+  bool     nur_pumpe;
+  uint8_t  np_spruehen_s;          // Lichtphase
+  uint8_t  np_pause_min;
+  uint8_t  np_spruehen_s_dunkel;   // Dunkelphase
+  uint8_t  np_pause_min_dunkel;
 };
 
 // ========== Zustand pro Behälter ==========
@@ -73,6 +82,12 @@ uint32_t ventilMengeLimitMs(uint8_t i, uint8_t sollImp);
 // (Sollmenge nicht erreicht) -- gilt bis zum nächsten Öffnen des Ventils.
 bool     ventilMengeAbgebrochen(uint8_t i);
 
+// Nur-Pumpe-Modus: laeuft die Pumpe gerade (Spruehen), Sekunden seit Beginn der aktuellen Phase,
+// und "jetzt sprühen" (startet sofort einen Spruehvorgang, danach beginnt die Pause neu).
+bool     nurPumpeSprueht();
+uint32_t nurPumpeTimerS();
+void     nurPumpeJetzt();
+
 // Aktueller Status für API
 const char* ventilZustandText(VentilZustand z);
 
@@ -92,6 +107,8 @@ struct UmwaelzConfig {
 };
 extern UmwaelzConfig umwaelzConfig;
 bool umwaelzpumpeAktiv();   // aktueller Ausgangszustand (an/aus)
+void     umwaelzManuell(bool on);   // Startseite: manuell AN (max. 30 min) / zurueck in Automatik
+uint32_t umwaelzManuellRestS();     // > 0 = manueller Lauf aktiv, Restzeit in s
 void saveUmwaelzConfig();
 void loadUmwaelzConfig();
 

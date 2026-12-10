@@ -125,6 +125,7 @@ Damit zwei Steuerungen in Funkreichweite sich nicht gegenseitig die Nodes wegneh
 - **Node:** speichert die MAC des Masters, der ihm das erste `MSG_REGISTER_ACK` schickt, im NVS (`espnow_pair`/`master`) und nimmt danach nur noch Pakete von dieser MAC an. Ungekoppelt nimmt er ausschließlich ein `REGISTER_ACK` an — Schaltbefehle eines fremden Masters werden nie ausgeführt.
 - **Master:** führt eine Kopplungsliste im NVS (`espnow_pair`/`nodes`, Zuordnung über die MAC) und antwortet nur Nodes daraus. Unbekannte Nodes erscheinen im Webinterface (System → Node-Steuerung) unter *Neu gefunden* und werden erst per **Koppeln** angenommen.
 - **Node-ID beim Koppeln:** Beim Koppeln fragt das Webinterface nach der Node-ID und schlägt eine freie vor (die bisherige des Nodes, falls frei, sonst die kleinste freie ab 1). Der Master schickt sie im `REGISTER_ACK` mit (`payload[0]` = ID, `payload[1]` = `ACK_FLAG_ID_ASSIGN`), der Node übernimmt und speichert sie. Nodes, die das können, melden das im `REGISTER` (`payload[1]` = `NODE_CAP_ID_ASSIGN`); ein Node ohne gespeicherte ID meldet sich mit ID 0 („Node ohne ID“).
+- **Offline-Meldung je Node:** an jeder Node-Karte lässt sich per Häkchen abschalten, ob eine Telegram-Meldung kommt, wenn dieser Node offline geht (z. B. für Geräte, die oft abgesteckt sind). Ein Entfeuchter-Node auf *nicht vorhanden* meldet sich ohnehin nicht.
 - **Entkoppeln:** im Webinterface an der Node-Karte (Master schickt `MSG_UNPAIR`) oder am Node selbst serieller Befehl `UNPAIR` (Steckdose zusätzlich: **BOOT-Taster 3 s im Betrieb halten**). Danach koppelt sich der Node mit der ersten Steuerung, die ihn in ihrer Liste hat oder bei der man *Koppeln* drückt — vor dem Umzug an eine andere Steuerung also auch an der alten entkoppeln. Die Node-ID bleibt dabei als Vorschlag erhalten.
 - Es gibt kein automatisches Koppeln.
 
@@ -234,6 +235,8 @@ Voraussetzung: Die Pumpe muss gegen geschlossene Ventile fördern dürfen (Anlag
 
 Die Umwälzpumpe (`UMWAELZPUMPE_GPIO`, Vorratsbehälter-Zirkulation) läuft in einem konfigurierbaren Lauf-/Pausenzyklus (`laufzeit_s` / `pausenzeit_min`), sobald irgendein Behälter überhaupt aktiviert ist — unabhängig davon, ob dieser Behälter gerade tatsächlich wässert oder nur zwischen zwei Zyklen pausiert. Ist kein Behälter aktiviert, bleibt sie aus.
 
+**Manuell an (seit 1.29.1):** Ein Tipp auf das Umwälzpumpen-Badge der Startseite schaltet sie sofort dauerhaft ein (z. B. zum Messen und pH-Nachstellen), unabhängig von Takt und Behälter-Haken. Ein zweiter Tipp oder spätestens 30 min später geht sie zurück in die Automatik (beginnt mit einer Pause). Daneben steht die Restzeit.
+
 ### Funktionen
 
 #### Netzwerk
@@ -242,7 +245,11 @@ W5500 (Ethernet) und WiFi laufen gleichzeitig über das lwIP-Stack. Bei Ethernet
 
 Ohne Router: Master startet als **AP auf Kanal 6** (`ESPNOW_DEFAULT_CHANNEL`). Die Nodes finden den Kanal des Masters selbst (siehe [Erststart & Konfiguration](#erststart--konfiguration)).
 
+**Webseite auf dem Handy (seit FW 1.27.7):** Die Seite (~490 KB) wird mit ETag ausgeliefert; lädt der Browser sie neu, bekommt er ein 304 statt der ganzen Seite (vorher 5–12 s über Handy-WLAN). Im Hintergrund (Bildschirm aus) pausiert die 2-s-Statusabfrage; beim Zurückkehren werden hängende Anfragen abgebrochen und sofort neu abgefragt. GET-Anfragen haben ein Zeitlimit von 8 s (außer Log-Downloads), und eine neue Abfragerunde startet erst, wenn die vorige fertig ist.
+
 #### Ventilsteuerung
+
+**Betriebsart „Nur Pumpe“ (seit FW 1.28.0):** Aeroponik → Ventile-Konfiguration → Betriebsart. Alle Düsen hängen direkt an der Pumpe und sprühen gleichzeitig: Die Pumpe läuft die Sprühzeit lang (1–120 s), danach folgt die Pause (1–60 min), getrennt für Licht- und Dunkelphase. Die Ventile bleiben zu, Druckaufbau, Mengendosierung und Düsen-Überwachung sind aus, die Umwälzpumpe läuft in ihrem Takt. „Jetzt sprühen“ (bzw. „Einmal auslösen“) startet sofort einen Sprühvorgang; beim Umschalten auf „Nur Pumpe“ wird ebenfalls gleich einmal gesprüht. Die Einstellungen des Ventilbetriebs bleiben gespeichert und gelten wieder, sobald auf „Ventile“ zurückgeschaltet wird. EEPROM 623 (Magic) und 624–628. API: Felder `nur_pumpe`, `np_spruehen_s`, `np_pause_min`, `np_spruehen_s_dunkel`, `np_pause_min_dunkel` in `/api/ventile` und `/api/ventile/config`, Status `np_spray`/`np_timer_s`, `POST /api/ventile/pumpe/jetzt`.
 
 Vier unabhängige Bewässerungskreise (MV1–MV4) mit konfigurierbarer Öffnungszeit (Sek.) und Pausenintervall (Min., jeweils getrennt für Licht- und Dunkelphase). Im Modus "Gleiche Zeiten für alle" läuft statt unabhängiger Timer ein gemeinsamer Batch-Durchlauf (alle aktiven Behälter direkt nacheinander, eine gemeinsame Pause).
 
@@ -444,7 +451,11 @@ MARS Hydro (RS485). Werksseitig fertige Lüfterplatine, RS485-Adresse `6`, urspr
 | Auto — Temperatur, Differenz | Zelt-Temperatur − Raumtemperatur | Ramp direkt über die Temperaturdifferenz zwischen `temp_min`/`temp_max` |
 
 Eine gemeinsame Mindest- und Höchstdrehzahl (`min_speed`, `max_speed`, Standard 100 %) gilt für beide Automodi. Bei 0 % wird zusätzlich das Enable-Register (reg15) des MARS-Lüfters auf 0 gesetzt, da er sonst mit Grunddrehzahl weiterläuft. Die Differenz-Modi benötigen den [Raumklimasensor](#raumklima--vpd); ist dieser nicht verfügbar, bleibt die letzte Zielleistung unverändert.
-**Taktbetrieb unter der Mindestdrehzahl (seit FW 1.21.3, nur MARS):** Der MARS-Lüfter läuft bei jedem Wert > 0 mit seiner eingebauten Mindestdrehzahl (~900 RPM, meldet 25 %), darunter kennt er nur „aus“. Sollwerte zwischen 1 und 24 % setzt der Master deshalb im 10-Minuten-Takt um: der Lüfter läuft Sollwert/25 der Zeit mit Minimum (mind. 1 min am Stück) und ist sonst aus — z. B. 5 % = 2 von 10 min, 10 % = 4 von 10 min. Die Mindestdrehzahl wird damit zur Grundlüftung, 0 % erlaubt komplettes Abschalten. Die Startseite zeigt im Takt den Sollwert mit ⏱ statt der Rückmeldung.
+**Kennlinie (gemessen 04.12.2026):** 1–28 % → 900 U/min (der Lüfter meldet unter 25 % trotzdem 25 %), 29 % → 980, 30 % → 1140, 31 % → 1260, 32 % → 1360, 33 % → 1460, 35 % → 1620 U/min. Seit FW 1.27.5 liegt die Taktgrenze deshalb bei **28 %** statt 25 % (vorher war 25–28 % ein toter Bereich ohne Wirkung): Sollwerte von 1 bis 27 % laufen Sollwert/28 der Zeit mit Minimum.
+
+**Taktbetrieb unter der Mindestdrehzahl (seit FW 1.21.3, nur MARS):** Der MARS-Lüfter läuft bei jedem Wert > 0 mit seiner eingebauten Mindestdrehzahl (~900 RPM, meldet 25 %), darunter kennt er nur „aus“. Sollwerte zwischen 1 und 24 % (seit FW 1.27.5: 1–27 %, siehe Kennlinie oben) setzt der Master deshalb im 10-Minuten-Takt um: der Lüfter läuft Sollwert/25 (seit 1.27.5: Sollwert/28) der Zeit mit Minimum (mind. 1 min am Stück) und ist sonst aus — z. B. 5 % = 2 von 10 min, 10 % = 4 von 10 min. Die Mindestdrehzahl wird damit zur Grundlüftung, 0 % erlaubt komplettes Abschalten. Die Startseite zeigt im Takt den Sollwert mit ⏱ statt der Rückmeldung. Im Modus **Manuell** (ohne VPD-Regelung) wird seit FW 1.27.4 nicht getaktet, der Wert geht direkt an den Lüfter.
+
+**MARS-Kennlinie messen (seit FW 1.27.4):** Klima → Abluftlüfter → „MARS-Kennlinie messen“ stellt den Lüfter ab 15 % in 1-%-Schritten bis zur Höchstdrehzahl (mind. 35 %), wartet je Stufe 20 s und notiert die Rückmeldung (Prozent + Drehzahl) — direkt gesendet, ohne Takt. Ergebnis als Tabelle auf der Seite und im seriellen Log (`[FanTest] 19% -> Luefter meldet …`). Die Lüftersteuerung ruht solange; „Abbrechen“ beendet die Messung. API: `GET /api/fan/test`, `POST /api/fan/test/start`, `POST /api/fan/test/abort`.
 
 #### Konfiguration (EEPROM, Magic 0x92)
 
@@ -612,6 +623,26 @@ Seit FW 1.27.0 (`heizctrl.cpp`). Schaltet — wie die [Luftbefeuchtung](#luftbef
 
 Eigene Status-Karte auf der Startseite, nur sichtbar wenn aktiviert. Fällt die Steckdose aus, meldet der Verbindungsalarm „…, Heizung“. Im Tageslog stehen `HeizAusgang` (Wunsch der Regelung) und `HeizSteckdose` (Rückmeldung der Steckdose); die Auswertung kann `Heizung` im Aktoren-Diagramm einblenden.
 
+### Entfeuchter
+
+Seit FW 1.29.0. Comfee MDDF-20DEN7-WF außerhalb des Zelts, Ansaug- und Abluftschlauch ins Zelt, Kondensat über Ablaufschlauch. Statt des Midea-WLAN-Sticks steckt ein ESP32-C3 Super Mini (Projekt `Entfeuchter/`) in der USB-A-Buchse am Gerätekabel. Die Buchse ist kein USB, sondern UART 9600 8N1 mit 5-V-Pegeln (Aufdruck am Stick: 5V, UART RX, UART TX, GND):
+
+| Stick-Aufdruck | ESP32-C3 |
+|---|---|
+| 5V | 5V-Pin |
+| UART RX (Gerät sendet) | 10 kΩ in Reihe → GPIO 5, 20 kΩ von GPIO 5 nach GND |
+| UART TX (Gerät empfängt) | Diode 1N4148/1N4448, Ring zum ESP → GPIO 6 |
+| GND | GND |
+
+Zum Flashen ein USB-C-Kabel ohne 5-V-Ader verwenden (Versorgung kommt aus dem Gerät). Der Node ist ein eigener ESP-NOW-Node (Typ 0x07, gekoppelt wie die anderen Nodes), er meldet alle 10 s an/aus, Modus, Lüfter, Soll-/Ist-Feuchte und Temperatur des Geräts und Fehlercodes (38 = Wasser voll / Tank fehlt). Der Master schickt mindestens alle 30 s eine Vorgabe; bleibt sie 10 min aus, nachdem er schon gesteuert hat, stellt der Node das Gerät auf seine eigene Regelung mit 60 % (Notbetrieb).
+
+**Betriebsarten** (Klima → Entfeuchter):
+- **nicht vorhanden:** keine Schaltbefehle, keine Meldungen; das Gerät bleibt, wie es am Gerät eingestellt ist.
+- **Automatik:** braucht die VPD-Regelung. Bei Feuchte kommt der Entfeuchter vor der Abluft: an im unteren Viertel des Zielbereichs, aus im oberen Viertel; Dauerbetrieb mit der eingestellten Lüfterstufe. Die Abluft fährt erst hoch, wenn er 10 min läuft und es trotzdem zu feucht ist; läuft er und liegt das VPD in der oberen Bandhälfte, nimmt sie langsam Richtung Minimum zurück. Über „Temperatur max“ bleibt er aus (er heizt), außer die Feuchtegrenze ist erreicht. **Vorlauf/Nachlauf:** von *Vorlauf* min vor Beginn bis *Nachlauf* min nach Ende des Sonnenuntergangs läuft er auf jeden Fall (außer zu trocken/zu warm), damit die Feuchte beim Abkühlen nicht hochschießt. Kompressorschutz: Mindest-Auszeit und Mindestlaufzeit (Standard je 5 min).
+- **Manuell:** an/aus, Modus (Sollfeuchte, Dauerbetrieb, Smart, Trocknen), Lüfter und Sollfeuchte von Hand – direkt auf der Startseite in der Karte „Entfeuchter“ bedienbar.
+
+Startseite: Karte „Entfeuchter“. Log: `EntfAusgang`, `EntfLaeuft`, `EntfFeuchte_%`. Telegram: Gerätefehler (bei Fehler 38 Ablaufschlauch prüfen), Gerät antwortet dem Node nicht, Node offline. EEPROM 629 (Magic) und 630–639. API: `GET /api/entf`, `POST /api/entf/save`.
+
 ### VPD-Regelung
 
 Seit FW 1.21.0 (`vpdctrl.cpp`). Führt **Befeuchter und Abluftlüfter gemeinsam** auf einen VPD-Zielbereich statt auf feste Feuchte-/Temperaturgrenzen. Befeuchter und Lüfter behalten ihre eigenen Einstellungen (Steckdose/Ausgang bzw. Mindest-/Höchstdrehzahl; den Schalter „Eigene Steuerung aktiv“ gibt es seit 1.21.5 nicht mehr, der Master steuert den Lüfter immer); nur deren Min/Max- bzw. Modus-Regelung ruht, solange „Regelt den Befeuchter“ bzw. „Regelt den Abluftlüfter“ angehakt ist. Seit 1.21.5 blendet der Klima-Tab diese ruhenden Felder dann aus und zeigt stattdessen einen Hinweis. Abschalten der VPD-Regelung stellt das alte Verhalten sofort wieder her.
@@ -635,7 +666,7 @@ Beim Wechsel Licht an/aus wandert der Bereich gleitend (max. 0,45 kPa in 30 min)
 #### Logik (alle 5 s)
 
 - **Befeuchter:** an, sobald der VPD im oberen Fünftel des Bandes liegt **und die Abluft schon auf Mindestdrehzahl steht** (seit FW 1.21.3 — erst drosseln, dann befeuchten), oder sofort, wenn der VPD über dem Band liegt; aus, sobald er unter die Bandmitte fällt. Mindestens 60 s an bzw. aus. **Takt (seit FW 1.21.3):** bei Bedarf läuft er 60 s und pausiert dann 120 s, damit der träge Feuchtesensor die Wirkung sieht, bevor nachgelegt wird (am Stück lief die Feuchte im Log vom 12.11. in 7 min von 46 auf 75 %). Die Klima-Seite zeigt in der Pause „Takt“. Nach einem Neustart wartet die Regelung auf den echten Lichtstatus, statt mit dem Tag-Zielbereich zu starten. Der Blatttemperatur-Offset wird beim Licht-Wechsel ebenfalls gleitend übernommen (max. 3 °C in 30 min, seit FW 1.21.4), sonst springt das Blatt-VPD beim Einschalten schlagartig nach unten und die Abluft fährt grundlos hoch.
-- **Abluftlüfter:** integrierend – unter dem Band (zu feucht) → sanft hoch (max. 1 %/5 s, seit FW 1.21.3); in der oberen Bandhälfte, über dem Band oder solange der Befeuchter läuft → schrittweise runter bis zur Mindestdrehzahl (je näher an der Obergrenze, desto schneller; seit FW 1.21.3); zwischen Untergrenze und Mitte bleibt er stehen. Hochgefahren wird **nur**, wenn die Raumluft (AHT21) absolut trockener ist als die Zeltluft (sonst bringt mehr Abluft nichts), gerade kein CO₂ dosiert wird und das Zelt wärmer als `temp_min` ist (Standard 18 °C, seit FW 1.21.2) — darunter wird die Abluft langsam zurückgenommen, damit das Zelt nachts nicht auskühlt. Auf der Startseite stehen „VPD-Regelung“ als Lüftermodus und der VPD-Zielbereich statt Feuchte-Min/Max.
+- **Abluftlüfter:** integrierend – unter dem Band (zu feucht) → sanft hoch (max. 1 %/5 s, seit FW 1.21.3); in der oberen Bandhälfte, über dem Band oder solange der Befeuchter läuft → schrittweise runter bis zur Mindestdrehzahl (je näher an der Obergrenze, desto schneller; seit FW 1.21.3); zwischen Untergrenze und Mitte bleibt er stehen. **Ohne Befeuchter** (Befeuchter-Steuerung aus oder `use_humid` aus, seit FW 1.27.4) bleibt die Abluft im ganzen Band stehen und folgt außerhalb nur langsam (max. 0,25 %/5 s = 3 %/min, je nach Abstand zum Band) — mit den schnellen Schritten pendelte das VPD sonst im 10-min-Takt zwischen „zu feucht“ und Taktbetrieb des Lüfters. Hochgefahren wird **nur**, wenn die Raumluft (AHT21) absolut trockener ist als die Zeltluft (sonst bringt mehr Abluft nichts), gerade kein CO₂ dosiert wird und das Zelt wärmer als `temp_min` ist (Standard 18 °C, seit FW 1.21.2) — darunter wird die Abluft langsam zurückgenommen, damit das Zelt nachts nicht auskühlt. Auf der Startseite stehen „VPD-Regelung“ als Lüftermodus und der VPD-Zielbereich statt Feuchte-Min/Max.
 - **Grenzen mit Vorrang:** Zelttemperatur ab `temp_max` − 1 °C → Lüfter rampt bis `temp_max` + 2 °C auf Höchstdrehzahl. Luftfeuchte ≥ `hum_max` → Befeuchter sofort aus, Lüfter rampt bis `hum_max` + 5 % auf Höchstdrehzahl.
 - **Ohne gültige Zelt-Messwerte:** Befeuchter aus, Lüfter hält seinen Wert.
 - **Alarm:** liegt der VPD `alarm_min` Minuten am Stück außerhalb des Bandes, geht eine [Benachrichtigung](#benachrichtigungen) mit dem Grund raus (Lüfter am Anschlag, Raumluft zu feucht, Befeuchter schafft es nicht, …).
@@ -1002,6 +1033,7 @@ So that two controllers within radio range do not take each other's nodes, nodes
 - **Node:** stores the MAC of the master that sends it the first `MSG_REGISTER_ACK` in NVS (`espnow_pair`/`master`) and from then on only accepts packets from that MAC. While unpaired it accepts nothing but a `REGISTER_ACK` — switching commands from a foreign master are never executed.
 - **Master:** keeps a pairing list in NVS (`espnow_pair`/`nodes`, matched by MAC) and only answers nodes on it. Unknown nodes appear in the web interface (System → Node Control) under *Newly found* and are only accepted via **Pair**.
 - **Node ID on pairing:** when pairing, the web interface asks for the node ID and suggests a free one (the node's previous ID if free, otherwise the lowest free one from 1). The master sends it in the `REGISTER_ACK` (`payload[0]` = ID, `payload[1]` = `ACK_FLAG_ID_ASSIGN`); the node adopts and stores it. Nodes that support this say so in their `REGISTER` (`payload[1]` = `NODE_CAP_ID_ASSIGN`); a node without a stored ID registers with ID 0 ("node without ID").
+- **Offline alert per node:** each node card has a checkbox that decides whether a Telegram alert is sent when this node goes offline (e.g. for devices that are often unplugged). A dehumidifier node set to *not present* never alerts.
 - **Unpairing:** in the web interface on the node card (master sends `MSG_UNPAIR`) or on the node itself with the serial command `UNPAIR` (socket additionally: **hold the BOOT button for 3 s while running**). The node then pairs with the first controller that has it on its list or where *Pair* is pressed — so before moving it to another controller, also unpair it on the old one. The node ID is kept as a suggestion.
 - There is no automatic pairing.
 
@@ -1111,6 +1143,8 @@ Requirement: the pump must be allowed to run against closed valves (system under
 
 The circulation pump (`UMWAELZPUMPE_GPIO`, reservoir recirculation) runs a configurable run/pause cycle (`laufzeit_s` / `pausenzeit_min`) whenever any reservoir is enabled at all — regardless of whether that reservoir is currently watering or just pausing between cycles. If no reservoir is enabled, it stays off.
 
+**Manual on (since 1.29.1):** tapping the circulation-pump badge on the home page switches it on continuously right away (e.g. for measuring and adjusting pH), regardless of the cycle and reservoir checkboxes. A second tap, or at the latest 30 min later, returns it to automatic (starting with a pause). The remaining time is shown next to it.
+
 ### Features
 
 #### Network
@@ -1119,7 +1153,11 @@ W5500 (Ethernet) and WiFi run simultaneously via the lwIP stack. On Ethernet lin
 
 Without a router: the master starts as an **AP on channel 6** (`ESPNOW_DEFAULT_CHANNEL`). The nodes find the master's channel on their own (see [First Boot & Configuration](#first-boot--configuration)).
 
+**Web page on a phone (since FW 1.27.7):** The page (~490 KB) is served with an ETag; when the browser reloads it, it gets a 304 instead of the whole page (previously 5–12 s over phone WiFi). In the background (screen off) the 2 s status polling pauses; on return, hanging requests are aborted and polled again immediately. GET requests have an 8 s timeout (except log downloads), and a new polling round only starts once the previous one has finished.
+
 #### Valve Control
+
+**Operating mode "Pump only" (since FW 1.28.0):** Aeroponics → Valve Configuration → Operating mode. All nozzles are connected directly to the pump and spray at the same time: the pump runs for the spray time (1–120 s), then pauses (1–60 min), separately for light and dark phase. The valves stay closed; pressure build-up, dosing by amount and nozzle monitoring are off; the circulation pump keeps its own cycle. "Spray now" (or "Run once") starts a spray immediately; switching to "Pump only" also sprays once right away. The valve-mode settings are kept and apply again when switching back to "Valves". EEPROM 623 (magic) and 624–628. API: fields `nur_pumpe`, `np_spruehen_s`, `np_pause_min`, `np_spruehen_s_dunkel`, `np_pause_min_dunkel` in `/api/ventile` and `/api/ventile/config`, status `np_spray`/`np_timer_s`, `POST /api/ventile/pumpe/jetzt`.
 
 Four independent irrigation circuits (MV1–MV4) with configurable open time (sec.) and pause interval (min., separately configurable for the light and dark phases). In "same times for all" mode, a single shared batch run replaces the independent timers (all active reservoirs directly in sequence, one shared pause).
 
@@ -1321,7 +1359,11 @@ MARS Hydro (RS485). Factory-built fan controller board, RS485 address `6`, origi
 | Auto — temperature, differential | Tent temperature − room temperature | Ramp directly over the temperature differential between `temp_min`/`temp_max` |
 
 A shared minimum and maximum speed (`min_speed`, `max_speed`, default 100 %) applies to both auto modes. At 0 % the MARS fan's enable register (reg15) is also set to 0, otherwise it keeps running at base speed. The differential modes require the [room climate sensor](#room-climate--vpd); if it is unavailable, the last target power remains unchanged.
-**Pulsed mode below the minimum speed (since FW 1.21.3, MARS only):** the MARS fan runs at its built-in minimum speed (~900 RPM, reports 25 %) for any value > 0; below that it only knows "off". The master therefore turns setpoints of 1–24 % into a 10-minute cycle: the fan runs setpoint/25 of the time at minimum (at least 1 min at a time) and is off otherwise — e.g. 5 % = 2 of 10 min, 10 % = 4 of 10 min. The minimum speed thus becomes the base ventilation, 0 % allows switching off completely. While pulsing, the home page shows the setpoint with ⏱ instead of the read-back value.
+**Curve (measured 2026-12-04):** 1–28 % → 900 RPM (below 25 % the fan still reports 25 %), 29 % → 980, 30 % → 1140, 31 % → 1260, 32 % → 1360, 33 % → 1460, 35 % → 1620 RPM. Since FW 1.27.5 the pulsing limit is therefore **28 %** instead of 25 % (25–28 % used to be a dead zone without effect): setpoints from 1 to 27 % run setpoint/28 of the time at minimum.
+
+**Pulsed mode below the minimum speed (since FW 1.21.3, MARS only):** the MARS fan runs at its built-in minimum speed (~900 RPM, reports 25 %) for any value > 0; below that it only knows "off". The master therefore turns setpoints of 1–24 % (since FW 1.27.5: 1–27 %, see curve above) into a 10-minute cycle: the fan runs setpoint/25 (since 1.27.5: setpoint/28) of the time at minimum (at least 1 min at a time) and is off otherwise — e.g. 5 % = 2 of 10 min, 10 % = 4 of 10 min. The minimum speed thus becomes the base ventilation, 0 % allows switching off completely. While pulsing, the home page shows the setpoint with ⏱ instead of the read-back value. In **manual** mode (without VPD control) no pulsing is applied since FW 1.27.4, the value goes straight to the fan.
+
+**Measure MARS fan curve (since FW 1.27.4):** Climate → exhaust fan → "Measure MARS fan curve" sets the fan from 15 % in 1 % steps up to the maximum speed (at least 35 %), waits 20 s per step and records the reported percent and RPM — sent directly, without pulsing. Result as a table on the page and in the serial log (`[FanTest] 19% -> Luefter meldet …`). Fan control pauses meanwhile; "Abort" ends the measurement. API: `GET /api/fan/test`, `POST /api/fan/test/start`, `POST /api/fan/test/abort`.
 
 #### Configuration (EEPROM, Magic 0x92)
 
@@ -1489,6 +1531,26 @@ Since FW 1.27.0 (`heizctrl.cpp`). Like [humidity control](#humidity-control) it 
 
 Own status card on the home page, only visible when enabled. If the socket goes offline, the connection alarm reports "…, Heizung". The daily log contains `HeizAusgang` (what the control wants) and `HeizSteckdose` (state reported by the socket); the analysis can show `Heater` in the actuator chart.
 
+### Dehumidifier
+
+Since FW 1.29.0. Comfee MDDF-20DEN7-WF outside the tent, intake and exhaust hose into the tent, condensate via drain hose. Instead of the Midea WiFi stick, an ESP32-C3 Super Mini (project `Entfeuchter/`) plugs into the USB-A socket on the device cable. The socket is not USB but UART 9600 8N1 with 5 V levels (stick label: 5V, UART RX, UART TX, GND):
+
+| Stick label | ESP32-C3 |
+|---|---|
+| 5V | 5V pin |
+| UART RX (device transmits) | 10 kΩ in series → GPIO 5, 20 kΩ from GPIO 5 to GND |
+| UART TX (device receives) | diode 1N4148/1N4448, ring toward the ESP → GPIO 6 |
+| GND | GND |
+
+For flashing use a USB-C cable without the 5 V wire (power comes from the device). The node is its own ESP-NOW node (type 0x07, paired like the other nodes); every 10 s it reports on/off, mode, fan, target/actual humidity and temperature of the device, and error codes (38 = water full / tank missing). The master sends a command at least every 30 s; if it stays away for 10 min after the master has been controlling, the node switches the device to its own control at 60 % (fallback).
+
+**Modes** (Climate → Dehumidifier):
+- **not present:** no commands, no notifications; the device stays as set on the device.
+- **Automatic:** requires VPD control. For humidity the dehumidifier comes before the exhaust fan: on in the lower quarter of the target band, off in the upper quarter; continuous mode at the set fan level. The fan only ramps up once it has run 10 min and it is still too humid; while it runs and VPD is in the upper half of the band, the fan slowly backs off toward its minimum. Above "temperature max" it stays off (it heats), unless the humidity limit is reached. **Lead/run-after:** from *lead* min before the start until *run-after* min after the end of sunset it runs regardless (unless too dry/too warm) so humidity does not spike as the tent cools. Compressor protection: minimum off time and minimum run time (default 5 min each).
+- **Manual:** on/off, mode (target humidity, continuous, smart, dry), fan and target humidity by hand – operable directly on the home page in the "Dehumidifier" card.
+
+Home page: "Dehumidifier" card. Log: `EntfAusgang`, `EntfLaeuft`, `EntfFeuchte_%`. Telegram: device error (error 38: check the drain hose), device not answering the node, node offline. EEPROM 629 (magic) and 630–639. API: `GET /api/entf`, `POST /api/entf/save`.
+
 ### VPD Control
 
 Since FW 1.21.0 (`vpdctrl.cpp`). Drives the **humidifier and the exhaust fan together** towards a VPD target range instead of fixed humidity/temperature limits. Humidifier and fan keep their own settings (socket/output, or min/max speed; the "own control active" switch was removed in 1.21.5, the master always drives the fan); only their min/max or mode logic is bypassed while "Controls the humidifier" or "Controls the exhaust fan" is ticked. Since 1.21.5 the Climate tab hides those resting fields and shows a note instead. Switching VPD control off restores the previous behaviour immediately.
@@ -1512,7 +1574,7 @@ When the lights switch on/off, the range moves gradually (max. 0.45 kPa in 30 mi
 #### Logic (every 5 s)
 
 - **Humidifier:** on as soon as the VPD is in the upper fifth of the band **and the exhaust is already at minimum speed** (since FW 1.21.3 — throttle first, then humidify), or immediately when the VPD is above the band; off once it drops below the middle of the band. At least 60 s on or off. **Pulsing (since FW 1.21.3):** when needed it runs 60 s and then pauses 120 s so the slow humidity sensor sees the effect before more is added (running continuously, humidity went from 46 to 75 % in 7 min in the log of 12 Nov). The climate page shows "pulse" during the pause. After a restart the control waits for the real light status instead of starting with the day target. The leaf temperature offset is also applied gradually when the light switches (max. 3 °C in 30 min, since FW 1.21.4); otherwise the leaf VPD drops abruptly at lights-on and the exhaust ramps up for no reason.
-- **Exhaust fan:** integrating – below the band (too humid) → gently up (max. 1 %/5 s, since FW 1.21.3); in the upper half of the band, above the band or while the humidifier runs → step by step down to the minimum speed (faster the closer to the upper limit; since FW 1.21.3); between lower limit and middle it holds. It is **only** increased if the room air (AHT21) is absolutely drier than the tent air, no CO₂ is being dosed and the tent is warmer than `temp_min` (default 18 °C, since FW 1.21.2) — below that the exhaust is slowly reduced so the tent does not cool down at night. The home page then shows "VPD control" as fan mode and the VPD target instead of humidity min/max.
+- **Exhaust fan:** integrating – below the band (too humid) → gently up (max. 1 %/5 s, since FW 1.21.3); in the upper half of the band, above the band or while the humidifier runs → step by step down to the minimum speed (faster the closer to the upper limit; since FW 1.21.3); between lower limit and middle it holds. **Without a humidifier** (humidifier control off or `use_humid` off, since FW 1.27.4) the exhaust holds within the whole band and follows only slowly outside it (max. 0.25 %/5 s = 3 %/min, depending on the distance to the band) — with the fast steps the VPD otherwise oscillated in a 10-min cycle between "too humid" and fan pulsing. It is **only** increased if the room air (AHT21) is absolutely drier than the tent air, no CO₂ is being dosed and the tent is warmer than `temp_min` (default 18 °C, since FW 1.21.2) — below that the exhaust is slowly reduced so the tent does not cool down at night. The home page then shows "VPD control" as fan mode and the VPD target instead of humidity min/max.
 - **Limits with priority:** tent temperature from `temp_max` − 1 °C → fan ramps to maximum speed at `temp_max` + 2 °C. Humidity ≥ `hum_max` → humidifier off immediately, fan ramps to maximum speed at `hum_max` + 5 %.
 - **Without valid tent readings:** humidifier off, fan holds its value.
 - **Alarm:** if the VPD stays outside the band for `alarm_min` minutes in a row, a [notification](#notifications) with the reason goes out (fan at maximum, room air too humid, humidifier can't keep up, …).

@@ -9,6 +9,8 @@
 #include "sensors/scd41_handler.h"
 #include <Adafruit_AHTX0.h>
 #include <DFRobot_ENS160.h>
+#include <EEPROM.h>
+#include "sensors/as7341_handler.h"
 
 // Multimodul (RP2040-Zero): Basis ist das Lueftermodul (4x PWM-Luefter + Tacho, Modbus-RTU
 // Adresse 0x51) -- zusaetzlich haengt an I2C1 (SDA=10/SCL=11) optionale Peripherie: SCD41
@@ -71,6 +73,47 @@ static void onAnalogWrite(uint16_t reg, uint16_t value) {
         rs485_slave_update_analog(reg, value);
         lastWriteMs = millis();
         Serial.printf("[ANALOG] Kanal %u -> %u\n", reg + 1, value);
+    }
+}
+
+// Diffusor-Korrektur AS7341 (seit FW 1.3.6): Ein/Aus per seriellem Befehl, im emulierten EEPROM
+// gespeichert (eigener Flash-Sektor, unabhaengig vom LittleFS fuer das RS485-Firmware-Update).
+#define EEPROM_SIZE        16
+#define EEPROM_DIFF_MAGIC  0  // 'D' = Eintrag gueltig
+#define EEPROM_DIFF_VALUE  1
+
+static void loadDiffuser() {
+    EEPROM.begin(EEPROM_SIZE);
+    // Ohne gespeicherten Eintrag: EIN (Diffusor ist am Zelt-Sensor montiert, 03.12.2026) -- der
+    // Logger-Tablet haelt den USB-Port und kann keine Befehle senden.
+    bool on = EEPROM.read(EEPROM_DIFF_MAGIC) == 'D' ? EEPROM.read(EEPROM_DIFF_VALUE) == 1 : true;
+    as7341_set_diffuser(on);
+    Serial.printf("[AS7341] Diffusor-Korrektur: %s (Befehl DIFF ON / DIFF OFF)\n", on ? "EIN" : "AUS");
+}
+
+static void saveDiffuser(bool on) {
+    as7341_set_diffuser(on);
+    EEPROM.write(EEPROM_DIFF_MAGIC, 'D');
+    EEPROM.write(EEPROM_DIFF_VALUE, on ? 1 : 0);
+    EEPROM.commit();
+}
+
+// Serielle Befehle (USB): DIFF ON / DIFF OFF / DIFF (Status), HELP
+static void handleSerialCommands() {
+    static String buf;
+    while (Serial.available()) {
+        char c = (char)Serial.read();
+        if (c != '\n' && c != '\r') {
+            if (buf.length() < 32) buf += c;
+            continue;
+        }
+        buf.trim();
+        buf.toUpperCase();
+        if (buf == "DIFF ON")       { saveDiffuser(true);  Serial.println("[AS7341] Diffusor-Korrektur: EIN"); }
+        else if (buf == "DIFF OFF") { saveDiffuser(false); Serial.println("[AS7341] Diffusor-Korrektur: AUS"); }
+        else if (buf == "DIFF")     Serial.printf("[AS7341] Diffusor-Korrektur: %s\n", as7341_get_diffuser() ? "EIN" : "AUS");
+        else if (buf == "HELP")     Serial.println("Befehle: DIFF ON, DIFF OFF, DIFF (Status)");
+        buf = "";
     }
 }
 
@@ -258,6 +301,7 @@ void setup() {
     if (scd41Present || as7341Present) {
         sensor_manager_init(I2C_SDA, I2C_SCL, scd41Present);
     }
+    loadDiffuser();
     if (gp8403Present) {
         gp8403_init();
         rs485_slave_set_analog_write_cb(onAnalogWrite);
@@ -273,6 +317,7 @@ void setup() {
 void loop() {
     rp2040.wdt_reset();
     rs485_slave_loop();
+    handleSerialCommands();
 
     uint32_t now = millis();
 

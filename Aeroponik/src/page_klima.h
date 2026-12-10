@@ -594,6 +594,88 @@ R"rawliteral(
                 </div>
             </div>
 
+            <!-- Entfeuchter (entfctrl.h, seit 1.29.0) -->
+            <h3 class="section-heading">🏜️ <span class="de">Entfeuchter</span><span class="en">Dehumidifier</span></h3>
+            <div class="status-box-info">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
+                    <div>
+                        <div class="status-label"><span class="de">Betriebsart</span><span class="en">Mode</span></div>
+                        <select id="entfModus" onchange="entfModusSichtbar()" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
+                            <option value="0" class="i18n-opt" data-de="nicht vorhanden" data-en="not present">nicht vorhanden</option>
+                            <option value="1" class="i18n-opt" data-de="Automatik (VPD-Regelung)" data-en="Automatic (VPD control)">Automatik (VPD-Regelung)</option>
+                            <option value="2" class="i18n-opt" data-de="Manuell" data-en="Manual">Manuell</option>
+                        </select>
+                    </div>
+                    <div>
+                        <div class="status-label"><span class="de">Entfeuchter-Node</span><span class="en">Dehumidifier node</span></div>
+                        <select id="entfNode" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;"><option value="0">—</option></select>
+                    </div>
+                </div>
+                <div id="entfFelder">
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
+                        <div>
+                            <div class="status-label"><span class="de">Lüfterstufe</span><span class="en">Fan level</span></div>
+                            <select id="entfFan" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
+                                <option value="40" class="i18n-opt" data-de="niedrig" data-en="low">niedrig</option>
+                                <option value="60" class="i18n-opt" data-de="mittel" data-en="medium">mittel</option>
+                                <option value="80" class="i18n-opt" data-de="hoch" data-en="high">hoch</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div id="entfAutoFelder" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
+                        <div>
+                            <div class="status-label">🌇 <span class="de">Vorlauf vor Licht-aus (min)</span><span class="en">Lead before lights-off (min)</span></div>
+                            <input type="number" id="entfVorlauf" min="0" max="120" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
+                        </div>
+                        <div>
+                            <div class="status-label">🌙 <span class="de">Nachlauf nach Licht-aus (min)</span><span class="en">Run after lights-off (min)</span></div>
+                            <input type="number" id="entfNachlauf" min="0" max="120" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
+                        </div>
+                        <div>
+                            <div class="status-label"><span class="de">Mindest-Auszeit (min)</span><span class="en">Min. off time (min)</span></div>
+                            <input type="number" id="entfMinAus" min="1" max="30" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
+                        </div>
+                        <div>
+                            <div class="status-label"><span class="de">Mindestlaufzeit (min)</span><span class="en">Min. run time (min)</span></div>
+                            <input type="number" id="entfMinAn" min="1" max="30" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
+                        </div>
+                        <div style="grid-column:1/-1;font-size:0.78em;color:#888;">
+                            <span class="de">Die VPD-Regelung schaltet den Entfeuchter bei „zu feucht“ vor der Abluft ein: an im unteren Viertel des Zielbereichs, aus im oberen Viertel. Die Abluft fährt erst hoch, wenn er 10 min läuft und es trotzdem zu feucht ist. Über „Temperatur max“ bleibt er aus (er heizt), außer die Feuchtegrenze ist erreicht. Vorlauf/Nachlauf: läuft von so lange vor Beginn bis so lange nach Ende des Sonnenuntergangs, damit die Feuchte beim Abkühlen nicht hochschießt. Braucht die VPD-Regelung.</span>
+                            <span class="en">On "too humid" the VPD control switches the dehumidifier on before the exhaust fan: on in the lower quarter of the target band, off in the upper quarter. The fan only ramps up once it has run 10 min and it is still too humid. Above "temperature max" it stays off (it heats), unless the humidity limit is reached. Lead/run-after: runs from this long before the start until this long after the end of sunset so humidity does not spike as the tent cools. Requires VPD control.</span>
+                        </div>
+                    </div>
+                    <div id="entfManFelder" style="display:none;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:12px;">
+                        <div>
+                            <div class="status-label"><span class="de">Ein/Aus</span><span class="en">On/Off</span></div>
+                            <select id="entfManOn" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
+                                <option value="0" class="i18n-opt" data-de="aus" data-en="off">aus</option>
+                                <option value="1" class="i18n-opt" data-de="an" data-en="on">an</option>
+                            </select>
+                        </div>
+                        <div>
+                            <div class="status-label"><span class="de">Modus</span><span class="en">Mode</span></div>
+                            <select id="entfManMode" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
+                                <option value="1" class="i18n-opt" data-de="Sollfeuchte" data-en="Target humidity">Sollfeuchte</option>
+                                <option value="2" class="i18n-opt" data-de="Dauerbetrieb" data-en="Continuous">Dauerbetrieb</option>
+                                <option value="3" class="i18n-opt" data-de="Smart" data-en="Smart">Smart</option>
+                                <option value="4" class="i18n-opt" data-de="Trocknen" data-en="Dry">Trocknen</option>
+                            </select>
+                        </div>
+                        <div>
+                            <div class="status-label"><span class="de">Sollfeuchte (%)</span><span class="en">Target humidity (%)</span></div>
+                            <input type="number" id="entfManSoll" min="35" max="85" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
+                        </div>
+                    </div>
+                </div>
+                <div id="entfStatus" style="font-size:0.85em;margin-bottom:12px;color:#555;"></div>
+                <div style="display:flex;gap:8px;align-items:center;">
+                    <button onclick="saveEntfConfig()"
+                        style="background:#27ae60;color:white;border:none;padding:9px 22px;border-radius:5px;cursor:pointer;font-size:0.95em;">
+                        <span class="de">Speichern</span><span class="en">Save</span></button>
+                    <span id="entfSaveStatus" style="font-size:0.85em;color:#888;"></span>
+                </div>
+            </div>
+
             <!-- Abluftluefter-Steuerung -->
             <h3 class="section-heading">🌀 <span class="de">Abluftlüfter-Steuerung</span><span class="en">Exhaust Fan Control</span></h3>
             <div class="status-box-info">
@@ -673,7 +755,7 @@ R"rawliteral(
                         <div class="status-label"><span class="de">Höchstdrehzahl (%)</span><span class="en">Maximum Speed (%)</span></div>
                         <input type="number" id="fanMaxSpeed" min="0" max="100" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
                     </div>
-                    <div style="grid-column:1/-1;font-size:0.78em;color:#888;margin-top:-6px;"><span class="de">Gilt für beide Automatik-Modi und die VPD-Regelung. MARS-Lüfter: unter 25 % läuft er im 10-min-Takt (z. B. 5 % = 2 von 10 min mit Minimum) — die Mindestdrehzahl ist damit die Grundlüftung, 0 % = darf ganz aus.</span><span class="en">Applies to both auto modes and VPD control. MARS fan: below 25 % it runs in a 10-min cycle (e.g. 5 % = 2 of 10 min at minimum) — the minimum speed is thus the base ventilation, 0 % = may switch off.</span></div>
+                    <div style="grid-column:1/-1;font-size:0.78em;color:#888;margin-top:-6px;"><span class="de">Gilt für beide Automatik-Modi und die VPD-Regelung. MARS-Lüfter: 1–28 % ergeben dieselbe Mindestdrehzahl (~900 U/min), erst darüber regelt er. Unter 28 % läuft er deshalb im 10-min-Takt (z. B. 5 % = knapp 2 von 10 min mit Minimum, nicht im Modus Manuell) — die Mindestdrehzahl ist damit die Grundlüftung, 0 % = darf ganz aus.</span><span class="en">Applies to both auto modes and VPD control. MARS fan: 1–28 % all give the same minimum speed (~900 RPM), it only regulates above that. Below 28 % it therefore runs in a 10-min cycle (e.g. 5 % = almost 2 of 10 min at minimum, not in manual mode) — the minimum speed is thus the base ventilation, 0 % = may switch off.</span></div>
                 </div>
 
                 <div style="display:flex;gap:8px;align-items:center;">
@@ -681,6 +763,26 @@ R"rawliteral(
                         style="background:#27ae60;color:white;border:none;padding:9px 22px;border-radius:5px;cursor:pointer;font-size:0.95em;">
                         <span class="de">Speichern</span><span class="en">Save</span></button>
                     <span id="fanSaveStatus" style="font-size:0.85em;color:#888;"></span>
+                </div>
+
+                <!-- MARS-Kennlinie: 15 % bis Hoechstdrehzahl in 1-%-Schritten, je 20 s (seit 1.27.4) -->
+                <div style="margin-top:20px;padding-top:16px;border-top:1px solid #eee;">
+                    <div style="font-size:0.85em;color:#555;font-weight:bold;margin-bottom:6px;">
+                        📈 <span class="de">MARS-Kennlinie messen</span><span class="en">Measure MARS fan curve</span>
+                    </div>
+                    <div style="font-size:0.78em;color:#888;margin-bottom:8px;">
+                        <span class="de">Stellt den Lüfter ab 15 % in 1-%-Schritten bis zur Höchstdrehzahl (mind. 35 %) und notiert nach je 20 s, was er zurückmeldet (Prozent + Drehzahl) — direkt gesendet, ohne Taktbetrieb. Dauert ca. 7–8 min, die Lüftersteuerung ruht solange.</span>
+                        <span class="en">Sets the fan from 15 % in 1 % steps up to the maximum speed (at least 35 %) and records what it reports after 20 s each (percent + RPM) — sent directly, without pulsing. Takes about 7–8 min, fan control pauses meanwhile.</span>
+                    </div>
+                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                        <button id="fanTestBtn" onclick="fanTestStart()"
+                            style="background:#3498db;color:white;border:none;padding:7px 16px;border-radius:5px;cursor:pointer;font-size:0.9em;">
+                            <span class="de">Messung starten</span><span class="en">Start measurement</span></button>
+                        <button id="fanTestAbortBtn" onclick="fanTestAbort()" style="display:none;background:#c0392b;color:white;border:none;padding:7px 16px;border-radius:5px;cursor:pointer;font-size:0.9em;">
+                            <span class="de">Abbrechen</span><span class="en">Abort</span></button>
+                        <span id="fanTestStatus" style="font-size:0.85em;color:#888;"></span>
+                    </div>
+                    <div id="fanTestResult" style="margin-top:8px;"></div>
                 </div>
 
                 <!-- Diagnose: MARS-Hydro-Adresse pruefen, falls der Luefter unerwartet nicht mehr

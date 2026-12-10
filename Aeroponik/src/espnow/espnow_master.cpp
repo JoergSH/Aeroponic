@@ -250,6 +250,7 @@ static void handle_sensor_data(const uint8_t* mac, const espnow_packet_t& pkt) {
         if (pkt.payload[0] == SUBTYPE_RELAY_STATUS)    inferred = NODE_TYPE_SOCKET;
         else if (pkt.payload[0] == SUBTYPE_PWM_STATUS) inferred = NODE_TYPE_LIGHT;
         else if (pkt.payload[0] == SUBTYPE_EC_MEASUREMENT) inferred = NODE_TYPE_EC_METER;
+        else if (pkt.payload[0] == SUBTYPE_DEHUM_STATUS)   inferred = NODE_TYPE_DEHUM;
     }
     espnow_node_t* node = paired_or_discover(mac, pkt.node_id, inferred);
     if (!node) return;
@@ -479,6 +480,18 @@ bool espnow_send_relay_mask(uint8_t node_id, uint8_t mask) {
     pkt.payload_len = 2;
     pkt.payload[0]  = CMD_SET_ONOFF;
     pkt.payload[1]  = mask;
+    return send_pkt(node->mac, &pkt);
+}
+
+bool espnow_send_command(uint8_t node_id, const uint8_t* payload, uint8_t len) {
+    espnow_node_t* node = find_by_id(node_id);
+    if (!node || !node->online || len == 0 || len > 16) return false;   // espnow_packet_t.payload
+    espnow_packet_t pkt = {};
+    pkt.node_id     = node_id;
+    pkt.msg_type    = MSG_COMMAND;
+    pkt.seq         = master_seq++;
+    pkt.payload_len = len;
+    memcpy(pkt.payload, payload, len);
     return send_pkt(node->mac, &pkt);
 }
 

@@ -26,6 +26,10 @@ static int8_t        batchActiveIdx  = -1;    // -1 = gemeinsame Pause-Phase
 static bool          batchInDruckaufbau = false;   // Pumpe laeuft, erstes Ventil noch zu
 static unsigned long batchPauseStart = 0;
 
+// Nur-Pumpe-Modus: Spruehen (Pumpe an) oder Pause, seit npStart
+static bool          npSpray = false;
+static unsigned long npStart = 0;
+
 // Mengendosierung: Impulsstand beim Oeffnen des Ventils (flowsensor_total_pulses() laeuft nur
 // hoch -- unabhaengig vom Messfenster der Flussueberwachung, die ihren Zaehler selbst leert).
 static uint32_t aktivStartPulses[BEHAELTER_ANZAHL] = {};
@@ -63,8 +67,40 @@ enum UmwaelzZustand { U_PAUSE, U_LAUF };
 static UmwaelzZustand umwaelzZustand    = U_PAUSE;
 static unsigned long  umwaelzTimerStart = 0;
 
+// Manuell AN (Startseite, z. B. beim Messen/pH-Nachstellen): laeuft unabhaengig von Takt und
+// Behaelter-Haken, endet per Knopf oder nach UMWAELZ_MANUELL_MS. Danach beginnt eine normale Pause.
+static const unsigned long UMWAELZ_MANUELL_MS = 30UL * 60000UL;
+static bool          umwaelzManuellAn    = false;
+static unsigned long umwaelzManuellStart = 0;
+
+void umwaelzManuell(bool on) {
+    umwaelzManuellAn    = on;
+    umwaelzManuellStart = millis();
+    if (!on && !testMode) {   // im Testmodus gehoert der Ausgang dem Test
+        setUmwaelzOut(false);
+        umwaelzZustand    = U_PAUSE;
+        umwaelzTimerStart = millis();
+    }
+}
+
+uint32_t umwaelzManuellRestS() {
+    if (!umwaelzManuellAn) return 0;
+    unsigned long v = millis() - umwaelzManuellStart;
+    return v >= UMWAELZ_MANUELL_MS ? 0 : (UMWAELZ_MANUELL_MS - v) / 1000UL + 1;
+}
+
 static void loopUmwaelzpumpe(bool behaelterEnabled) {
     unsigned long now = millis();
+
+    if (umwaelzManuellAn) {
+        if (now - umwaelzManuellStart < UMWAELZ_MANUELL_MS) {
+            if (!umwaelzState) setUmwaelzOut(true);
+            return;
+        }
+        umwaelzManuell(false);   // abgelaufen -> zurueck in die Automatik (Pause)
+        dbgPrintln("Umwaelzpumpe: manueller Lauf nach 30 min beendet");
+        return;
+    }
 
     if (!umwaelzConfig.aktiv || !behaelterEnabled) {
         if (umwaelzState) setUmwaelzOut(false);
@@ -212,6 +248,7 @@ void setupVentile() {
         behaelterZustand[i].timerStart = initialTimerStart;
     }
     batchPauseStart = initialTimerStart;
+    npStart         = initialTimerStart;   // Nur-Pumpe: ebenfalls sofort spruehen
 
     loadUmwaelzConfig();
 
@@ -360,6 +397,42 @@ void resetVentilRuntimeState() {
     batchActiveIdx  = -1;
     batchInDruckaufbau = false;
     batchPauseStart = now;
+    npSpray = false;
+    npStart = now;
+}
+
+// ========== Nur-Pumpe-Modus ==========
+// Keine Ventile: alle bleiben zu (stromlos), alle Behaelter zeigen "Pause" -- damit sieht auch
+// die Duesen-Ueberwachung nie einen Spruehvorgang. Die Pumpe schaltet loopVentile() nach npSpray.
+static void loopVentileNurPumpe(bool lichtAn) {
+    unsigned long now = millis();
+    for (int i = 0; i < BEHAELTER_ANZAHL; i++) {
+        setVentil(VENTIL_PIN[i], false);
+        behaelterZustand[i].zustand    = V_PAUSE;
+        behaelterZustand[i].timerStart = npStart;
+    }
+    uint8_t spray_s = lichtAn ? ventilConfig.np_spruehen_s : ventilConfig.np_spruehen_s_dunkel;
+    uint8_t pause_m = lichtAn ? ventilConfig.np_pause_min  : ventilConfig.np_pause_min_dunkel;
+    if (!npSpray) {
+        if (now - npStart >= (unsigned long)pause_m * 60000UL) {
+            npSpray = true;
+            npStart = now;
+            dbgPrintf("Nur Pumpe: Spruehen %us\n", spray_s);
+        }
+    } else if (now - npStart >= (unsigned long)spray_s * 1000UL) {
+        npSpray = false;
+        npStart = now;
+        dbgPrintf("Nur Pumpe: Pause %u min\n", pause_m);
+    }
+}
+
+bool     nurPumpeSprueht() { return ventilConfig.nur_pumpe && npSpray; }
+uint32_t nurPumpeTimerS()  { return (millis() - npStart) / 1000; }
+void     nurPumpeJetzt() {
+    if (!ventilConfig.nur_pumpe || npSpray) return;
+    npSpray = true;
+    npStart = millis();
+    dbgPrintln("Nur Pumpe: Spruehen (manuell ausgeloest)");
 }
 
 // Normalmodus: erst Druckaufbau (Pumpe an, Ventil zu), dann Ventil auf.
@@ -454,6 +527,12 @@ void loopVentile(bool lichtAn) {
         }
         return;
     }
+    if (ventilConfig.nur_pumpe) {
+        loopVentileNurPumpe(lichtAn);
+        setPumpeOut(npSpray);
+        loopUmwaelzpumpe(true);   // kein Behaelter-Haken noetig -- der Modus selbst heisst "an"
+        return;
+    }
     if (ventilConfig.gleiche_zeiten) loopVentileBatch(lichtAn);
     else                             loopVentileNormal(lichtAn);
 
@@ -507,6 +586,12 @@ void saveVentilConfig() {
         EEPROM.write(EEPROM_MENGE_BASE + 1 + BEHAELTER_ANZAHL + i, ventilConfig.behaelter[i].menge_imp_dunkel);
     }
     EEPROM.write(EEPROM_MENGE_MAGIC_ADDR, EEPROM_MENGE_MAGIC_BYTE);
+    EEPROM.write(EEPROM_NURPUMPE_BASE,     (uint8_t)ventilConfig.nur_pumpe);
+    EEPROM.write(EEPROM_NURPUMPE_BASE + 1, ventilConfig.np_spruehen_s);
+    EEPROM.write(EEPROM_NURPUMPE_BASE + 2, ventilConfig.np_pause_min);
+    EEPROM.write(EEPROM_NURPUMPE_BASE + 3, ventilConfig.np_spruehen_s_dunkel);
+    EEPROM.write(EEPROM_NURPUMPE_BASE + 4, ventilConfig.np_pause_min_dunkel);
+    EEPROM.write(EEPROM_NURPUMPE_MAGIC_ADDR, EEPROM_NURPUMPE_MAGIC_BYTE);
     EEPROM.commit();
     dbgPrintln("Ventilkonfig gespeichert");
 }
@@ -525,6 +610,11 @@ void loadVentilConfig() {
     // Vorbelegen: saveVentilConfig() im Standardwerte-Zweig schreibt den Druckaufbau mit.
     ventilConfig.druckaufbau_s = VENTIL_DRUCKAUFBAU_DEFAULT_S;
     ventilConfig.nach_menge    = false;
+    ventilConfig.nur_pumpe            = false;
+    ventilConfig.np_spruehen_s        = VENTIL_OEFFNUNG_DEFAULT_S;
+    ventilConfig.np_pause_min         = VENTIL_PAUSE_DEFAULT_MIN;
+    ventilConfig.np_spruehen_s_dunkel = VENTIL_OEFFNUNG_DEFAULT_S;
+    ventilConfig.np_pause_min_dunkel  = VENTIL_PAUSE_DEFAULT_MIN;
     uint32_t magic;
     EEPROM.get(EEPROM_MAGIC_ADDR, magic);
 
@@ -589,6 +679,20 @@ void loadVentilConfig() {
         ventilConfig.behaelter[i].menge_imp_dunkel = d ? d : VENTIL_MENGE_DEFAULT_IMP;
     }
 
+    // Nur-Pumpe-Modus (1.28.0) -- Bestandsinstallationen bleiben im Ventilbetrieb.
+    bool npOk = EEPROM.read(EEPROM_NURPUMPE_MAGIC_ADDR) == EEPROM_NURPUMPE_MAGIC_BYTE;
+    if (npOk) {
+        auto rd = [](int a, uint8_t lo, uint8_t hi, uint8_t def) {
+            uint8_t v = EEPROM.read(a);
+            return (v >= lo && v <= hi) ? v : def;
+        };
+        ventilConfig.nur_pumpe            = EEPROM.read(EEPROM_NURPUMPE_BASE) == 1;
+        ventilConfig.np_spruehen_s        = rd(EEPROM_NURPUMPE_BASE + 1, 1, 120, VENTIL_OEFFNUNG_DEFAULT_S);
+        ventilConfig.np_pause_min         = rd(EEPROM_NURPUMPE_BASE + 2, 1, 60,  VENTIL_PAUSE_DEFAULT_MIN);
+        ventilConfig.np_spruehen_s_dunkel = rd(EEPROM_NURPUMPE_BASE + 3, 1, 120, VENTIL_OEFFNUNG_DEFAULT_S);
+        ventilConfig.np_pause_min_dunkel  = rd(EEPROM_NURPUMPE_BASE + 4, 1, 60,  VENTIL_PAUSE_DEFAULT_MIN);
+    }
+
     dbgPrintln("Ventilkonfig geladen");
-    if (!gleichOk || !dunkelOk || !b4Ok || !druckOk || !mengeOk) saveVentilConfig();
+    if (!gleichOk || !dunkelOk || !b4Ok || !druckOk || !mengeOk || !npOk) saveVentilConfig();
 }

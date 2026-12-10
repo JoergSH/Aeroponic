@@ -47,6 +47,8 @@ struct VpdConfig {
 #define VPD_R_CO2         0x0100   // CO2 wird dosiert -> Luefter wird nicht hochgefahren
 #define VPD_R_RAMP        0x0200   // Zielbereich wandert gerade (Licht an/aus)
 #define VPD_R_COLD        0x0400   // Zelt an/unter temp_min -> Abluft wird nicht hochgefahren
+#define VPD_R_DEHUM       0x0800   // Entfeuchter arbeitet -- Abluft wartet erst ab (seit 1.29.0)
+#define VPD_R_PRE_DUSK    0x1000   // Entfeuchter-Vorlauf vor/nach dem Licht-aus
 
 struct VpdInputs {
     bool    klimaOk;
@@ -57,6 +59,12 @@ struct VpdInputs {
     bool    co2Dosing;
     uint8_t fanMin, fanMax;
     int     fanNow;         // aktuelle Luefter-Vorgabe (Startwert der Regelung), -1 = unbekannt
+    bool    humidAvail;     // Befeuchter-Steuerung aktiv und folgt der VPD-Regelung (seit 1.27.4)
+    // Entfeuchter (seit 1.29.0)
+    bool     dehumAvail;    // Entfeuchter in Automatik und Node online
+    bool     dehumPre;      // Vorlauf-Fenster um den Sonnenuntergang
+    bool     dehumOn;       // laeuft laut Geraet
+    uint32_t dehumOnS;      // seit so vielen Sekunden am Stueck
 };
 
 struct VpdState {
@@ -66,6 +74,7 @@ struct VpdState {
     float    sollMin, sollMax;   // aktueller (ggf. gerade wandernder) Zielbereich
     bool     humidWant;     // Befeuchter-Ausgang (getaktet, siehe humidDemand)
     bool     humidDemand;   // Befeuchter-Bedarf laut Regelung (ungetaktet)
+    bool     dehumDemand;   // Entfeuchter-Bedarf laut Regelung (Mindestzeiten setzt main.cpp um)
     int      fanPct;        // Luefter-Wunsch in %, -1 = keine Vorgabe (Luefter haelt seinen Wert)
     uint16_t reasons;       // VPD_R_*
     bool     outOfBand;

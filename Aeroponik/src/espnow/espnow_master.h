@@ -62,6 +62,8 @@ bool espnow_send_pwm(uint8_t node_id, uint16_t ch1_pm, uint16_t ch2_pm);
 bool espnow_send_onoff(uint8_t node_id, bool on);
 bool espnow_send_relay_mask(uint8_t node_id, uint8_t mask);
 bool espnow_send_config(uint8_t node_id, uint8_t key, uint32_t value);
+// Beliebiger MSG_COMMAND (payload[0] = CMD_*, max. 16 Byte), z.B. CMD_DEHUM_SET
+bool espnow_send_command(uint8_t node_id, const uint8_t* payload, uint8_t len);
 bool espnow_node_online(uint8_t node_id);
 
 // OTA: sendet MSG_OTA_START mit AP-Passwort an den Node (8 Zeichen, null-terminiert)

@@ -23,4 +23,9 @@ void as7341_start();
 bool as7341_update();          // aufrufen bis true zurückkommt
 bool as7341_get_data(as7341_data_t* out);
 
+// Diffusor vor dem Sensor: Rohwerte je Kanal auf "ohne Diffusor" zurueckrechnen (PPFD und
+// Spektrum). Ein/Aus per seriellem Befehl DIFF ON / DIFF OFF, gespeichert in main.cpp.
+void as7341_set_diffuser(bool on);
+bool as7341_get_diffuser();
+
 #endif

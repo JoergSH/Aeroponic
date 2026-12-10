@@ -164,6 +164,7 @@ static void flowTrace() {
 }
 
 void loopFlowMonitor() {
+    if (ventilConfig.nur_pumpe) return;   // Nur-Pumpe-Modus: keine Duesen-Ueberwachung (seit 1.28.0)
     flowTrace();
     for (uint8_t i = 0; i < BEHAELTER_ANZAHL; i++) {
         VentilZustand z = behaelterZustand[i].zustand;

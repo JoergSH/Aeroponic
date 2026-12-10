@@ -36,6 +36,7 @@
 #include "co2ctrl.h"
 #include "humidctrl.h"
 #include "heizctrl.h"
+#include "entfctrl.h"
 #include "vpdctrl.h"
 #include "dwcctrl.h"
 #include "raumlichtctrl.h"
@@ -447,6 +448,7 @@ void onEspNowSensor(uint8_t node_id, uint8_t /*node_type*/, const uint8_t* paylo
             d.has_sensor_channels = true;
         }
     }
+    if (sensor_type == SUBTYPE_DEHUM_STATUS && node_id == entfConfig.node_id) entfOnStatus(payload, len);
     if (sensor_type == SUBTYPE_RELAY_STATUS && len >= 2) {
         d.relay_mask = payload[1];
         d.has_relays = true;
@@ -741,7 +743,18 @@ void handleApiFlowMonSave() {
     server.send(200, "application/json", "{\"success\":true}");
 }
 
+// Die Seite ist ~490 KB gross und braucht uebers Handy-WLAN 5-12 s (synchron, blockiert loop()).
+// Sie aendert sich nur mit der Firmware -> ETag aus Version + Kompilierzeit. Laedt der Browser
+// die Seite neu (z. B. Handy nach dem Aufwecken), fragt er mit If-None-Match nach und bekommt
+// ein 304 ohne Inhalt statt der ganzen Seite (seit 1.27.7).
+#define PAGE_ETAG "\"" FW_VERSION "-" __DATE__ "-" __TIME__ "\""
 void handleRoot() {
+  server.sendHeader("ETag", PAGE_ETAG);
+  server.sendHeader("Cache-Control", "no-cache");
+  if (server.header("If-None-Match") == PAGE_ETAG) {
+    server.send(304);
+    return;
+  }
   server.send(200, "text/html", htmlPage);
 }
 
@@ -898,6 +911,34 @@ void handleApiData() {
 
 // ========== ESP-NOW API ==========
 
+// Offline-Meldung je Node abschaltbar (seit 1.29.1): Bit gesetzt = keine Telegram-Meldung,
+// wenn dieser Node ausfaellt. Eigener NVS-Eintrag (EEPROM ist voll), Index = Node-ID.
+static uint8_t nodeNotifyOff[32] = {0};
+static bool nodeNotifyEnabled(uint8_t id) { return !(nodeNotifyOff[id >> 3] & (1 << (id & 7))); }
+static void loadNodeNotify() {
+    Preferences p;
+    p.begin("nodenotify", true);
+    if (p.isKey("off")) p.getBytes("off", nodeNotifyOff, sizeof(nodeNotifyOff));
+    p.end();
+}
+static void setNodeNotify(uint8_t id, bool on) {
+    if (on) nodeNotifyOff[id >> 3] &= ~(1 << (id & 7));
+    else    nodeNotifyOff[id >> 3] |=  (1 << (id & 7));
+    Preferences p;
+    p.begin("nodenotify", false);
+    p.putBytes("off", nodeNotifyOff, sizeof(nodeNotifyOff));
+    p.end();
+}
+
+void handleApiEspNowNotify() {
+    JsonDocument doc;
+    deserializeJson(doc, server.arg("plain"));
+    int id = doc["node_id"] | 0;
+    if (id < 1 || id > 254) { server.send(400, "application/json", "{\"success\":false}"); return; }
+    setNodeNotify((uint8_t)id, doc["on"] | true);
+    server.send(200, "application/json", "{\"success\":true}");
+}
+
 void handleApiEspNow() {
     JsonDocument doc;
     JsonArray arr = doc["nodes"].to<JsonArray>();
@@ -910,6 +951,7 @@ void handleApiEspNow() {
         n["type"]   = espnow_nodes[i].node_type;
         n["online"] = espnow_nodes[i].online;
         n["since_s"] = (now - espnow_nodes[i].last_heartbeat_ms) / 1000;
+        n["notify"]  = nodeNotifyEnabled(espnow_nodes[i].node_id);
         if (nodeData[i].last_update_ms > 0) {
             n["age_s"] = (now - nodeData[i].last_update_ms) / 1000;
             if (nodeData[i].has_air) {
@@ -1132,9 +1174,17 @@ void handleApiVentilStatus() {
   doc["druckaufbau_s"]      = ventilConfig.druckaufbau_s;
   doc["gleiche_zeiten"]     = ventilConfig.gleiche_zeiten;
   doc["nach_menge"]         = ventilConfig.nach_menge;
+  doc["nur_pumpe"]            = ventilConfig.nur_pumpe;
+  doc["np_spruehen_s"]        = ventilConfig.np_spruehen_s;
+  doc["np_pause_min"]         = ventilConfig.np_pause_min;
+  doc["np_spruehen_s_dunkel"] = ventilConfig.np_spruehen_s_dunkel;
+  doc["np_pause_min_dunkel"]  = ventilConfig.np_pause_min_dunkel;
+  doc["np_spray"]             = nurPumpeSprueht();
+  doc["np_timer_s"]           = nurPumpeTimerS();
   doc["pumpe_aktiv"]        = pumpeAktiv();
   doc["umwaelzpumpe_aktiv"] = umwaelzpumpeAktiv();
-  doc["licht_an"]           = lichtAnCached;
+  doc["umwaelz_manuell_s"]  = umwaelzManuellRestS();
+  doc["licht_an"]          = lichtAnCached;
   String response;
   serializeJson(doc, response);
   server.send(200, "application/json", response);
@@ -1149,6 +1199,13 @@ void handleApiUmwaelzGet() {
   String response;
   serializeJson(doc, response);
   server.send(200, "application/json", response);
+}
+
+void handleApiUmwaelzManuell() {
+  JsonDocument doc;
+  deserializeJson(doc, server.arg("plain"));
+  umwaelzManuell(doc["on"] | false);
+  server.send(200, "application/json", "{\"success\":true}");
 }
 
 void handleApiUmwaelzSave() {
@@ -1171,6 +1228,7 @@ void handleApiVentilConfig() {
   deserializeJson(doc, server.arg("plain"));
 
   bool wasGleicheZeiten = ventilConfig.gleiche_zeiten;
+  bool wasNurPumpe      = ventilConfig.nur_pumpe;
 
   for (int i = 0; i < BEHAELTER_ANZAHL; i++) {
     if (doc["behaelter"][i]["oeffnungszeit_s"].is<int>())
@@ -1194,6 +1252,16 @@ void handleApiVentilConfig() {
     ventilConfig.druckaufbau_s = constrain((int)doc["druckaufbau_s"], 0, 30);
   if (doc["gleiche_zeiten"].is<bool>())
     ventilConfig.gleiche_zeiten = doc["gleiche_zeiten"];
+  if (doc["nur_pumpe"].is<bool>())
+    ventilConfig.nur_pumpe = doc["nur_pumpe"];
+  if (doc["np_spruehen_s"].is<int>())
+    ventilConfig.np_spruehen_s = constrain((int)doc["np_spruehen_s"], 1, 120);
+  if (doc["np_pause_min"].is<int>())
+    ventilConfig.np_pause_min = constrain((int)doc["np_pause_min"], 1, 60);
+  if (doc["np_spruehen_s_dunkel"].is<int>())
+    ventilConfig.np_spruehen_s_dunkel = constrain((int)doc["np_spruehen_s_dunkel"], 1, 120);
+  if (doc["np_pause_min_dunkel"].is<int>())
+    ventilConfig.np_pause_min_dunkel = constrain((int)doc["np_pause_min_dunkel"], 1, 60);
 
   // Im Batch-Modus muessen alle Behaelter dieselbe Zeit haben — Behaelter 1 ist die
   // massgebliche Quelle (das Frontend zeigt dann ohnehin nur noch ein gemeinsames Feld).
@@ -1210,7 +1278,24 @@ void handleApiVentilConfig() {
 
   saveVentilConfig();
   // Modus-Wechsel: sauberer Reset, damit kein Ventil aus dem vorherigen Modus offen bleibt.
-  if (ventilConfig.gleiche_zeiten != wasGleicheZeiten) resetVentilRuntimeState();
+  if (ventilConfig.gleiche_zeiten != wasGleicheZeiten || ventilConfig.nur_pumpe != wasNurPumpe) {
+    resetVentilRuntimeState();
+    if (ventilConfig.nur_pumpe) nurPumpeJetzt();   // gleich einmal spruehen statt erst die Pause abzuwarten
+  }
+  server.send(200, "application/json", "{\"success\":true}");
+}
+
+// Nur-Pumpe-Modus: sofort einen Spruehvorgang ausloesen
+void handleApiNurPumpeJetzt() {
+  if (!ventilConfig.nur_pumpe) {
+    server.send(400, "application/json", "{\"error\":\"Nur-Pumpe-Modus ist aus\"}");
+    return;
+  }
+  if (output_test_active() || output_test_pending()) {
+    server.send(400, "application/json", "{\"error\":\"Ausgangstest aktiv\"}");
+    return;
+  }
+  nurPumpeJetzt();
   server.send(200, "application/json", "{\"success\":true}");
 }
 
@@ -1273,6 +1358,11 @@ void handleApiManualDoseStart() {
     JsonDocument doc;
     deserializeJson(doc, server.arg("plain"));
     int idx = doc["index"] | -1;
+    if (ventilConfig.nur_pumpe) {   // keine Ventile -- "einmal ausloesen" = einmal spruehen
+        nurPumpeJetzt();
+        server.send(200, "application/json", "{\"success\":true}");
+        return;
+    }
     if (idx < 0 || idx >= BEHAELTER_ANZAHL) {
         server.send(400, "application/json", "{\"error\":\"Ungueltiger Index\"}");
         return;
@@ -2061,6 +2151,150 @@ void loopHeizCtrl() {
     heizSchalte(heizConfig.target_node_id, heizConfig.target_relay_bit, heizOutputOn);
 }
 
+// ========== Entfeuchter (entfctrl.h) ==========
+// Automatik: vpdState.dehumDemand (VPD-Regelung) mit Mindest-An-/Auszeit fuer den Kompressor;
+// Manuell: Vorgaben aus der Konfiguration. Der Befehl geht bei Aenderung sofort und sonst alle
+// ENTF_CMD_MS als Lebenszeichen an den Node (ohne ihn schaltet der Node nach 10 min in den Notbetrieb).
+static bool     entfOutputOn   = false;   // Vorgabe der Steuerung (Automatik)
+static uint32_t entfSwitchMs   = 0;       // letzte Umschaltung der Vorgabe
+static bool     entfWarten     = false;   // Bedarf da, Mindestzeit laeuft noch (Anzeige)
+static uint32_t entfOnSinceMs  = 0;       // laeuft laut Geraet seit ...
+static bool     entfForceSend  = false;
+
+static bool entfNodeOnline() { return entfConfig.node_id && espnow_node_online(entfConfig.node_id); }
+static bool entfStatusFrisch() { return entfStatus.has && millis() - entfStatus.last_ms < 60000UL; }
+bool entfLaeuft() { return entfStatusFrisch() && (entfStatus.flags & DEHUM_F_ON); }
+uint32_t entfLaufzeitS() { return entfLaeuft() && entfOnSinceMs ? (millis() - entfOnSinceMs) / 1000 : 0; }
+bool entfAutoVerfuegbar() {
+    return entfConfig.modus == ENTF_MODUS_AUTO && entfNodeOnline() && entfStatusFrisch() &&
+           (entfStatus.flags & DEHUM_F_UART_OK);
+}
+// Vorlauf-Fenster: vorlauf_min vor Beginn des Sonnenuntergangs bis nachlauf_min nach dessen Ende
+bool entfVorlaufJetzt() {
+    if (!schedConfig.enabled || !rtcOK || entfConfig.vorlauf_min + entfConfig.nachlauf_min == 0) return false;
+    DateTime t = rtc.now();
+    int now = t.hour() * 60 + t.minute();
+    int a = ((int)schedConfig.dusk_start - entfConfig.vorlauf_min + 1440) % 1440;
+    int b = ((int)schedConfig.dusk_end + entfConfig.nachlauf_min) % 1440;
+    return a <= b ? (now >= a && now < b) : (now >= a || now < b);
+}
+
+void loopEntfCtrl() {
+    static uint32_t lastSend = 0;
+    static bool     lastOnFlag = false;
+    // Laufzeit am Stueck (fuer "Abluft erst nach 10 min Entfeuchter")
+    bool on = entfLaeuft();
+    if (on && !lastOnFlag) entfOnSinceMs = millis();
+    if (!on) entfOnSinceMs = 0;
+    lastOnFlag = on;
+
+    if (!entfConfig.node_id) { entfOutputOn = false; entfWarten = false; return; }
+    if (entfConfig.modus == ENTF_MODUS_AUS) {
+        entfOutputOn = false; entfWarten = false;
+        // Node freigeben (kein Notbetrieb), gelegentlich wiederholen falls er neu gestartet ist
+        if ((entfForceSend || millis() - lastSend >= 5 * ENTF_CMD_MS) && entfNodeOnline()) {
+            uint8_t p[DEHUM_CMD_LEN] = { CMD_DEHUM_SET, DEHUM_CMD_FREIGABE, 0, 0, 0 };
+            if (espnow_send_command(entfConfig.node_id, p, sizeof(p))) { lastSend = millis(); entfForceSend = false; }
+        }
+        return;
+    }
+
+    bool    wantOn;
+    uint8_t mode, soll;
+    if (entfConfig.modus == ENTF_MODUS_MANUELL) {
+        wantOn = entfConfig.man_on; mode = entfConfig.man_mode; soll = entfConfig.man_soll;
+        entfWarten = false;
+        entfOutputOn = wantOn;
+    } else {
+        // Automatik -- ohne VPD-Regelung kein Bedarf (Entfeuchter bleibt aus)
+        bool demand = vpdConfig.enabled && vpdState.dehumDemand;
+        uint32_t since = millis() - entfSwitchMs;
+        bool firstSwitch = entfSwitchMs == 0;
+        entfWarten = false;
+        if (demand && !entfOutputOn) {
+            if (firstSwitch || since >= (uint32_t)entfConfig.min_aus_min * 60000UL) {
+                entfOutputOn = true; entfSwitchMs = millis();
+                dbgPrintf("[ENTF] -> EIN (Blatt-VPD %.2f, Soll %.2f-%.2f%s)\n", vpdState.vpdLeaf, vpdState.sollMin,
+                          vpdState.sollMax, (vpdState.reasons & VPD_R_PRE_DUSK) ? ", Vorlauf Licht-aus" : "");
+                entfForceSend = true;
+            } else entfWarten = true;
+        } else if (!demand && entfOutputOn) {
+            if (since >= (uint32_t)entfConfig.min_an_min * 60000UL) {
+                entfOutputOn = false; entfSwitchMs = millis();
+                dbgPrintf("[ENTF] -> AUS (Blatt-VPD %.2f, Soll %.2f-%.2f)\n", vpdState.vpdLeaf, vpdState.sollMin, vpdState.sollMax);
+                entfForceSend = true;
+            } else entfWarten = true;
+        }
+        wantOn = entfOutputOn; mode = DEHUM_MODE_DAUER; soll = ENTF_AUTO_SOLL;
+    }
+
+    if (!entfForceSend && millis() - lastSend < ENTF_CMD_MS) return;
+    if (!entfNodeOnline()) return;
+    uint8_t p[DEHUM_CMD_LEN] = { CMD_DEHUM_SET, (uint8_t)(wantOn ? 1 : 0), mode, entfConfig.fan, soll };
+    if (espnow_send_command(entfConfig.node_id, p, sizeof(p))) {
+        lastSend = millis();
+        entfForceSend = false;
+    }
+}
+
+void handleApiEntfGet() {
+    JsonDocument doc;
+    doc["modus"]        = entfConfig.modus;
+    doc["node_id"]      = entfConfig.node_id;
+    doc["fan"]          = entfConfig.fan;
+    doc["vorlauf_min"]  = entfConfig.vorlauf_min;
+    doc["nachlauf_min"] = entfConfig.nachlauf_min;
+    doc["min_aus_min"]  = entfConfig.min_aus_min;
+    doc["min_an_min"]   = entfConfig.min_an_min;
+    doc["man_on"]       = (bool)entfConfig.man_on;
+    doc["man_mode"]     = entfConfig.man_mode;
+    doc["man_soll"]     = entfConfig.man_soll;
+    doc["vpd_enabled"]  = vpdConfig.enabled;
+    doc["want_on"]      = entfConfig.modus == ENTF_MODUS_MANUELL ? (bool)entfConfig.man_on : entfOutputOn;
+    doc["demand"]       = vpdState.dehumDemand;
+    doc["warten"]       = entfWarten;
+    doc["vorlauf"]      = entfVorlaufJetzt();
+    doc["online"]       = entfNodeOnline();
+    doc["has"]          = entfStatusFrisch();
+    if (entfStatusFrisch()) {
+        doc["on"]       = (entfStatus.flags & DEHUM_F_ON) != 0;
+        doc["uart_ok"]  = (entfStatus.flags & DEHUM_F_UART_OK) != 0;
+        doc["fallback"] = (entfStatus.flags & DEHUM_F_FALLBACK) != 0;
+        doc["mode"]     = entfStatus.mode;
+        doc["dev_fan"]  = entfStatus.fan;
+        doc["dev_soll"] = entfStatus.soll;
+        doc["dev_hum"]  = entfStatus.ist;
+        doc["dev_temp"] = serialized(String(entfStatus.temp, 1));
+        doc["err"]      = entfStatus.err;
+        doc["lauf_s"]   = entfLaufzeitS();
+        doc["age_s"]    = (millis() - entfStatus.last_ms) / 1000;
+    }
+    JsonArray nodes = doc["nodes"].to<JsonArray>();   // gekoppelte Entfeuchter-Nodes zur Auswahl
+    for (int i = 0; i < ESPNOW_MAX_NODES; i++)
+        if (espnow_nodes[i].registered && espnow_nodes[i].node_type == NODE_TYPE_DEHUM) nodes.add(espnow_nodes[i].node_id);
+    String response;
+    serializeJson(doc, response);
+    server.send(200, "application/json", response);
+}
+
+void handleApiEntfSave() {
+    JsonDocument doc;
+    if (deserializeJson(doc, server.arg("plain"))) { server.send(400, "application/json", "{\"success\":false}"); return; }
+    if (doc["modus"].is<int>())        entfConfig.modus        = constrain((int)doc["modus"], 0, 2);
+    if (doc["node_id"].is<int>())      entfConfig.node_id      = constrain((int)doc["node_id"], 0, 254);
+    if (doc["fan"].is<int>())        { int f = doc["fan"]; entfConfig.fan = f <= 40 ? 40 : f <= 60 ? 60 : 80; }
+    if (doc["vorlauf_min"].is<int>())  entfConfig.vorlauf_min  = constrain((int)doc["vorlauf_min"], 0, 120);
+    if (doc["nachlauf_min"].is<int>()) entfConfig.nachlauf_min = constrain((int)doc["nachlauf_min"], 0, 120);
+    if (doc["min_aus_min"].is<int>())  entfConfig.min_aus_min  = constrain((int)doc["min_aus_min"], 1, 30);
+    if (doc["min_an_min"].is<int>())   entfConfig.min_an_min   = constrain((int)doc["min_an_min"], 1, 30);
+    if (doc["man_on"].is<bool>())      entfConfig.man_on       = doc["man_on"] ? 1 : 0;
+    if (doc["man_mode"].is<int>())     entfConfig.man_mode     = constrain((int)doc["man_mode"], 1, 4);
+    if (doc["man_soll"].is<int>())     entfConfig.man_soll     = constrain((int)doc["man_soll"], 35, 85);
+    saveEntfConfig();
+    entfForceSend = true;
+    server.send(200, "application/json", "{\"success\":true}");
+}
+
 void handleApiHeizGet() {
     JsonDocument doc;
     bool gedeckelt = false;
@@ -2345,7 +2579,7 @@ void handleApiLueftmodulSave() {
 #define NOTIFY_NODE_DELAY_MS (2UL * 60000UL)  // ESP-NOW-Node: so lange offline, bevor gemeldet wird
 
 struct NotifyAlertState { bool aktiv = false; unsigned long lastSentMs = 0; bool problem = false; unsigned long problemSinceMs = 0; };
-static NotifyAlertState alertNetz, alertSensor, alertFeuchte, alertTemperatur, alertTank, alertLueft, alertNodes, alertVpd, alertBus;
+static NotifyAlertState alertNetz, alertSensor, alertFeuchte, alertTemperatur, alertTank, alertLueft, alertNodes, alertVpd, alertBus, alertEntf;
 
 // Alarm "Verbindung" (WLAN-Ausfall, ESP-NOW-Node offline). Eigener NVS-Eintrag statt
 // NotifyConfig, weil dessen EEPROM-Block keinen Platz mehr fuer ein weiteres Feld hat.
@@ -2373,6 +2607,7 @@ static const char* nodeTypName(uint8_t type) {
         case NODE_TYPE_SOCKET:    return "Steckdose";
         case NODE_TYPE_LIGHT_SSR: return "Licht-SSR";
         case NODE_TYPE_EC_METER:  return "EC-Meter";
+        case NODE_TYPE_DEHUM:     return "Entfeuchter";
         default:                  return "Node";
     }
 }
@@ -2474,9 +2709,13 @@ void loopNotify() {
             const espnow_node_t& n = espnow_nodes[i];
             if (!n.registered || n.online) continue;
             if (n.node_type == NODE_TYPE_EC_METER) continue;   // Handgeraet, meist ausgeschaltet
+            // Entfeuchter auf "nicht vorhanden": Node darf weg sein (abgesteckt, ausgebaut)
+            if (n.node_type == NODE_TYPE_DEHUM && entfConfig.modus == ENTF_MODUS_AUS) continue;
+            if (!nodeNotifyEnabled(n.node_id)) continue;        // Meldung fuer diesen Node abgeschaltet
             nodeProblem += String(nodeTypName(n.node_type)) + " (Node " + String(n.node_id) + ")";
             if (humidConfig.enabled && humidConfig.target_node_id == n.node_id)         nodeProblem += ", Befeuchter";
             if (heizConfig.enabled && heizConfig.target_node_id == n.node_id)           nodeProblem += ", Heizung";
+            if (entfConfig.modus != ENTF_MODUS_AUS && entfConfig.node_id == n.node_id)  nodeProblem += ", Entfeuchter";
             if (co2Config.enabled && co2Config.target_node_id == n.node_id)             nodeProblem += ", CO2";
             if (dwcConfig.enabled && dwcConfig.target_node_id == n.node_id)             nodeProblem += ", DWC-Licht";
             if (raumlichtConfig.target_node_id == n.node_id)                            nodeProblem += ", Raumlicht";
@@ -2485,6 +2724,22 @@ void loopNotify() {
         checkAlert(alertNodes, notifyVerbindungEnabled, nodeProblem.length() > 0,
                    "📡 Funk-Gerät nicht erreichbar, Schaltbefehle kommen nicht an:\n" + nodeProblem,
                    "✅ Alle Funk-Geräte wieder erreichbar.", NOTIFY_NODE_DELAY_MS);
+    }
+
+    {
+        // Entfeuchter meldet einen Fehler (38 = Wasser voll -- bei Schlauchablauf: Schlauch
+        // verstopft/geknickt) oder sein Node bekommt keine Antwort vom Geraet (Kabel, Stromausfall)
+        String m = "";
+        if (entfConfig.modus != ENTF_MODUS_AUS && entfStatus.has && espnow_node_online(entfConfig.node_id)) {
+            if (!(entfStatus.flags & DEHUM_F_UART_OK))
+                m = "Node bekommt keine Antwort vom Gerät (Kabel/Stecker, Gerät ohne Strom?)";
+            else if (entfStatus.err == 38)
+                m = "Wasser voll / Tank fehlt (Fehler 38) – Ablaufschlauch prüfen";
+            else if (entfStatus.err != 0)
+                m = "Gerätefehler " + String(entfStatus.err);
+        }
+        checkAlert(alertEntf, notifyVerbindungEnabled, m.length() > 0,
+                   "💧 Entfeuchter: " + m, "✅ Entfeuchter wieder in Ordnung.", 60000UL);
     }
 
     // RS485-Module antworten nicht (29.11.2026: das Multimodul hing 2,5 h, ohne dass eine Meldung
@@ -2763,21 +3018,119 @@ static int gFanTargetPct = -1;
 static bool gFanPulsed   = false;   // Sollwert unter der MARS-Mindestdrehzahl -> Taktbetrieb
 
 // Der MARS-Luefter (iControl) laeuft bei jedem Wert > 0 mit seiner Mindestdrehzahl (~900 RPM,
-// meldet dann 25 %), darunter kennt er nur "aus". Sollwerte zwischen 0 und dieser Grenze werden
-// deshalb im Takt umgesetzt: in einem 10-min-Raster laeuft er target/25 der Zeit mit Minimum,
-// sonst aus -- im Mittel also wirklich weniger Luftaustausch. Die Mindestdrehzahl der
-// Abluftsteuerung wird damit zur Grundlueftung (z. B. 5 % = 2 von 10 min).
-#define FAN_MARS_FLOOR_PCT   25
+// meldet unter 25 % dann 25 %), darunter kennt er nur "aus". Gemessen 04.12.2026 (Handreihe +
+// 1.27.4 manuell direkt): 1-28 % = 900 U/min, ab 29 % regelt er (29: 980, 30: 1140, 31: 1260,
+// 32: 1360, 33: 1460, 35: 1620). Sollwerte unter 28 % werden deshalb im Takt umgesetzt: in einem
+// 10-min-Raster laeuft er target/28 der Zeit mit Minimum, sonst aus -- im Mittel also wirklich
+// weniger Luftaustausch, und 25-27 % sind kein toter Bereich mehr (frueher Grenze 25: dort lief er
+// gleich wie bei 28 %, die VPD-Regelung kroch ohne Wirkung hindurch). Die Mindestdrehzahl der
+// Abluftsteuerung wird damit zur Grundlueftung (z. B. 5 % = knapp 2 von 10 min).
+#define FAN_MARS_FLOOR_PCT   28
 #define FAN_PULSE_PERIOD_S   600UL
 #define FAN_PULSE_MIN_ON_S   60UL
 
+static uint8_t gFanLastSent = 0xFF;   // zuletzt bestaetigt gesendeter Wert, 0xFF = unbekannt (erzwingt Send)
+
+// ========== MARS-Kennlinie messen (seit 1.27.4) ==========
+// Faehrt den MARS-Luefter von FT_START_PCT in 1-%-Schritten bis zur Hoechstdrehzahl (mind. 35 %)
+// hoch, je Stufe FT_STEP_MS warten und dann die Rueckmeldung des Luefters (Prozent + Drehzahl)
+// festhalten -- direkt gesendet, ohne Taktbetrieb. Klaert, ab welchem Wert er wirklich anlaeuft
+// und ab wann er tatsaechlich regelt. Die normale Lueftersteuerung ruht solange.
+#define FT_START_PCT  15
+#define FT_STEP_MS    20000UL
+#define FT_MAX_STEPS  86
+struct FanTestStep { uint8_t pct, fbPct; uint16_t rpm; bool fresh; };
+static bool        ftActive = false;
+static uint8_t     ftPct = 0, ftEnd = 0, ftCount = 0;
+static uint32_t    ftStepMs = 0;
+static FanTestStep ftRes[FT_MAX_STEPS];
+static const char* ftEndMsg = "";
+
+static void fanTestFinish(const char* msg) {
+    ftActive = false;
+    ftEndMsg = msg;
+    gFanLastSent = 0xFF;   // normale Steuerung sendet ihren Wert beim naechsten Durchlauf neu
+    dbgPrintf("[FanTest] %s (%u Stufen)\n", msg, ftCount);
+}
+
+// true = Test laeuft, normale Lueftersteuerung aussetzen
+static bool loopFanTest() {
+    if (!ftActive) return false;
+    if (outputConfig.fan_output != FAN_OUTPUT_MARS) { fanTestFinish("Abgebrochen: Ausgang ist nicht der MARS"); return false; }
+    uint32_t now = millis();
+    if (now - ftStepMs < FT_STEP_MS) return true;
+    if (ftCount < FT_MAX_STEPS) {
+        // Stufe auswerten: Rueckmeldung muss nach dem Setzen gekommen sein
+        const Rs485FanData& fan = rs485_get_fan();
+        FanTestStep& r = ftRes[ftCount++];
+        r.pct   = ftPct;
+        r.fresh = fan.online && (int32_t)(fan.last_update_ms - ftStepMs) > 5000;
+        r.fbPct = fan.percent;
+        r.rpm   = fan.rpm;
+        dbgPrintf("[FanTest] %u%% -> Luefter meldet %u%%, %u U/min%s\n", r.pct, r.fbPct, r.rpm,
+                  r.fresh ? "" : " (keine frische Rueckmeldung)");
+        if (ftPct >= ftEnd) { fanTestFinish("Fertig"); return false; }
+        ftPct++;
+    }
+    if (rs485_set_fan_percent(ftPct)) gFanLastSent = ftPct;
+    dbgPrintf("[FanTest] setze %u%%\n", ftPct);
+    ftStepMs = now;
+    return true;
+}
+
+void handleApiFanTestStart() {
+    if (outputConfig.fan_output != FAN_OUTPUT_MARS) {
+        server.send(400, "application/json", "{\"ok\":false,\"error\":\"Ausgang ist nicht der MARS\"}");
+        return;
+    }
+    if (!rs485_get_fan().online) {
+        server.send(400, "application/json", "{\"ok\":false,\"error\":\"MARS antwortet nicht\"}");
+        return;
+    }
+    ftEnd    = (uint8_t)constrain((int)(fanMaxSpeed < 35 ? 35 : fanMaxSpeed), FT_START_PCT, 100);
+    ftPct    = FT_START_PCT;
+    ftCount  = 0;
+    ftStepMs = 0;
+    ftEndMsg = "";
+    ftActive = true;
+    dbgPrintf("[FanTest] Start: %u%% bis %u%%, %lus je Stufe\n", FT_START_PCT, ftEnd, FT_STEP_MS / 1000);
+    // erste Stufe sofort setzen (ftStepMs=0 -> keine Auswertung)
+    if (rs485_set_fan_percent(ftPct)) gFanLastSent = ftPct;
+    ftStepMs = millis();
+    server.send(200, "application/json", "{\"ok\":true}");
+}
+
+void handleApiFanTestAbort() {
+    if (ftActive) fanTestFinish("Abgebrochen");
+    server.send(200, "application/json", "{\"ok\":true}");
+}
+
+void handleApiFanTestGet() {
+    JsonDocument doc;
+    doc["active"] = ftActive;
+    doc["pct"]    = ftPct;
+    doc["start"]  = FT_START_PCT;
+    doc["end"]    = ftEnd;
+    doc["step_s"] = FT_STEP_MS / 1000;
+    doc["msg"]    = ftEndMsg;
+    JsonArray a = doc["steps"].to<JsonArray>();
+    for (uint8_t i = 0; i < ftCount; i++) {
+        JsonArray s = a.add<JsonArray>();
+        s.add(ftRes[i].pct); s.add(ftRes[i].fbPct); s.add(ftRes[i].rpm); s.add(ftRes[i].fresh);
+    }
+    String out;
+    serializeJson(doc, out);
+    server.send(200, "application/json", out);
+}
+
 void loopFanCtrl() {
-    if (!fanConfig.enabled) return;
     static uint32_t last_check = 0;
     if (millis() - last_check < 5000) return;
     last_check = millis();
+    if (loopFanTest()) return;
+    if (!fanConfig.enabled) return;
 
-    static uint8_t last_sent = 0xFF;  // 0xFF = unbekannt, erzwingt ersten Send
+    uint8_t& last_sent = gFanLastSent;
     uint8_t target;
 
     if (vpdConfig.enabled && vpdConfig.use_fan) {
@@ -2810,7 +3163,10 @@ void loopFanCtrl() {
     gFanTargetPct = target;
     uint8_t send = target;
     gFanPulsed = false;
-    if (outputConfig.fan_output == FAN_OUTPUT_MARS && target > 0 && target < FAN_MARS_FLOOR_PCT) {
+    // Manuell (ohne VPD-Regelung): Wert direkt senden, kein Taktbetrieb -- sonst ist nicht
+    // erkennbar, was der Luefter bei einem bestimmten Wert wirklich macht (seit 1.27.4)
+    const bool manualDirect = !(vpdConfig.enabled && vpdConfig.use_fan) && fanConfig.mode == FAN_MODE_MANUAL;
+    if (outputConfig.fan_output == FAN_OUTPUT_MARS && !manualDirect && target > 0 && target < FAN_MARS_FLOOR_PCT) {
         uint32_t onS = (uint32_t)target * FAN_PULSE_PERIOD_S / FAN_MARS_FLOOR_PCT;
         if (onS < FAN_PULSE_MIN_ON_S) onS = FAN_PULSE_MIN_ON_S;   // kurze Anlaeufe vermeiden
         uint32_t phase = (millis() / 1000UL) % FAN_PULSE_PERIOD_S;
@@ -2859,6 +3215,11 @@ void loopVpdCtrl() {
     in.fanMin     = fanConfig.min_speed;
     in.fanMax     = fanMaxSpeed;
     in.fanNow     = gFanTargetPct;
+    in.humidAvail = humidConfig.enabled && vpdConfig.use_humid;
+    in.dehumAvail = entfAutoVerfuegbar();
+    in.dehumPre   = entfVorlaufJetzt();
+    in.dehumOn    = entfLaeuft();
+    in.dehumOnS   = entfLaufzeitS();
     vpdUpdate(in);
 }
 
@@ -3340,6 +3701,8 @@ void setup() {
   loadFlowMonitorConfig();
   loadHumidConfig();
   loadHeizConfig();
+  loadEntfConfig();
+  loadNodeNotify();
   loadVpdConfig();
   loadDwcConfig();
   loadRaumlichtConfig();
@@ -3501,6 +3864,7 @@ void setup() {
   server.on("/api/espnow/pwm",      HTTP_POST, handleApiPwmSet);
   server.on("/api/espnow/pair",     HTTP_POST, handleApiEspNowPair);
   server.on("/api/espnow/unpair",   HTTP_POST, handleApiEspNowUnpair);
+  server.on("/api/espnow/notify",   HTTP_POST, handleApiEspNowNotify);
   server.on("/api/ventile",         handleApiVentilStatus);
   server.on("/api/output/test",     HTTP_POST, handleApiOutputTest);
   server.on("/api/output/test",     HTTP_GET,  handleApiOutputTestStatus);
@@ -3516,9 +3880,11 @@ void setup() {
   server.on("/api/ventile/config",  HTTP_POST, handleApiVentilConfig);
   server.on("/api/ventile/dose/status", HTTP_GET,  handleApiManualDoseStatus);
   server.on("/api/ventile/dose/start",  HTTP_POST, handleApiManualDoseStart);
+  server.on("/api/ventile/pumpe/jetzt", HTTP_POST, handleApiNurPumpeJetzt);
   server.on("/api/ventile/dose/cancel", HTTP_POST, handleApiManualDoseCancel);
   server.on("/api/umwaelz",          HTTP_GET,  handleApiUmwaelzGet);
   server.on("/api/umwaelz/save",     HTTP_POST, handleApiUmwaelzSave);
+  server.on("/api/umwaelz/manuell",  HTTP_POST, handleApiUmwaelzManuell);
   server.on("/api/scheduler",       HTTP_GET,  handleApiSchedulerGet);
   server.on("/api/scheduler/save",  HTTP_POST, handleApiSchedulerSave);
   server.on("/api/lichtkal",        HTTP_GET,  handleApiLichtKalib);
@@ -3531,6 +3897,8 @@ void setup() {
   server.on("/api/humid/save",      HTTP_POST, handleApiHumidSave);
   server.on("/api/heiz",            HTTP_GET,  handleApiHeizGet);
   server.on("/api/heiz/save",       HTTP_POST, handleApiHeizSave);
+  server.on("/api/entf",            HTTP_GET,  handleApiEntfGet);
+  server.on("/api/entf/save",       HTTP_POST, handleApiEntfSave);
   server.on("/api/vpd",             HTTP_GET,  handleApiVpdGet);
   server.on("/api/vpd/save",        HTTP_POST, handleApiVpdSave);
   server.on("/api/dwc",             HTTP_GET,  handleApiDwcGet);
@@ -3558,6 +3926,9 @@ void setup() {
   server.on("/api/rs485/ota/version", HTTP_POST, handleApiRs485OtaVersion);
   server.on("/api/rs485/ota/abort",   HTTP_POST, handleApiRs485OtaAbort);
   server.on("/api/fan/save",        HTTP_POST, handleApiFanSave);
+  server.on("/api/fan/test",        HTTP_GET,  handleApiFanTestGet);
+  server.on("/api/fan/test/start",  HTTP_POST, handleApiFanTestStart);
+  server.on("/api/fan/test/abort",  HTTP_POST, handleApiFanTestAbort);
   server.on("/api/output",          HTTP_GET,  handleApiOutputGet);
   server.on("/api/output/save",     HTTP_POST, handleApiOutputSave);
   server.on("/api/wifi",            HTTP_GET,  handleApiWifiGet);
@@ -3579,6 +3950,8 @@ void setup() {
   server.on("/api/ota/upload", HTTP_POST, handleNodeOtaUploadDone, handleNodeOtaUpload);
   server.on("/api/ota/flash",  HTTP_POST, handleNodeOtaFlash);
   server.on("/ota.bin",        HTTP_GET,  handleNodeOtaBin);
+  static const char* collectHdrs[] = { "If-None-Match" };   // fuer den ETag der Seite (handleRoot)
+  server.collectHeaders(collectHdrs, 1);
   server.addMiddleware(httpLogMiddleware);
   server.begin();
   dbgPrintln("Webserver gestartet");
@@ -3742,9 +4115,23 @@ int32_t hx710Read() {
 // Liest einen DS18B20 ueber seine zugewiesene ROM-Adresse, falls vorhanden — sonst als
 // Fallback ueber die alte Bus-Scan-Reihenfolge (fuer Bestandsinstallationen ohne
 // Rollenzuordnung). DEVICE_DISCONNECTED_C (-127), wenn der Sensor nicht gefunden wird.
-static float readDs18b20(bool addrSet, const uint8_t* addr, uint8_t fallbackIndex) {
+static float readDs18b20Raw(bool addrSet, const uint8_t* addr, uint8_t fallbackIndex) {
   if (addrSet) return sensors.getTempC(addr);
   return sensors.getTempCByIndex(fallbackIndex);
+}
+
+// Einzelne Fehllesungen (CRC-Fehler auf dem 1-Wire-Bus -> -127, oder 85.0 = Power-on-Wert nach
+// einem kurzen Spannungseinbruch am Fuehler) kamen seit Dez. 2026 etwa einmal am Tag vor und
+// loesten sofort "Sensor-Ausfall" + 30 s spaeter "wieder erreichbar" aus. Deshalb: den letzten
+// guten Wert halten, erst nach DS18B20_MAX_FAILS Fehllesungen in Folge (3 s Takt, also 60 s) gilt der
+// Fuehler als weg (-127).
+#define DS18B20_MAX_FAILS 20   // = 60 s; die beobachteten Aussetzer dauerten bis ~30 s
+static float readDs18b20(bool addrSet, const uint8_t* addr, uint8_t fallbackIndex, float last, uint8_t& fails) {
+  float v = readDs18b20Raw(addrSet, addr, fallbackIndex);
+  if (v > -100.0f && v != 85.0f) { fails = 0; return v; }
+  if (fails < 255) fails++;
+  if (fails < DS18B20_MAX_FAILS && last > -100.0f) return last;
+  return DEVICE_DISCONNECTED_C;
 }
 
 // ========== WLAN-Ueberwachung ==========
@@ -4002,6 +4389,7 @@ void loop() {
   loopVpdCtrl();     // vor Befeuchter/Luefter: liefert deren Vorgaben bei aktiver VPD-Regelung
   loopHumidCtrl();
   loopHeizCtrl();
+  loopEntfCtrl();
   loopDwcCtrl();
   loopGehaeuseFan();
   loopFanCtrl();
@@ -4056,9 +4444,12 @@ void loop() {
 
   if (tempConversionPending && (now - tempConversionStartMs >= tempConversionDelayMs)) {
     tempConversionPending = false;
-    tempVorrat  = readDs18b20(ds18b20Config.vorrat_set,  ds18b20Config.vorrat_addr,  0);
-    tempPflanze = readDs18b20(ds18b20Config.pflanze_set, ds18b20Config.pflanze_addr, 1);
-    tempInnen   = readDs18b20(ds18b20Config.innen_set,   ds18b20Config.innen_addr,   2);  // optional
+    static uint8_t failVorrat = 0, failPflanze = 0, failInnen = 0;
+    tempVorrat  = readDs18b20(ds18b20Config.vorrat_set,  ds18b20Config.vorrat_addr,  0, tempVorrat,  failVorrat);
+    tempPflanze = readDs18b20(ds18b20Config.pflanze_set, ds18b20Config.pflanze_addr, 1, tempPflanze, failPflanze);
+    tempInnen   = readDs18b20(ds18b20Config.innen_set,   ds18b20Config.innen_addr,   2, tempInnen,   failInnen);  // optional
+    if (failVorrat == 1 || failPflanze == 1 || failInnen == 1)
+      dbgPrintf("[DS18B20] Fehllesung: Vorrat %u, Pflanze %u, Innen %u in Folge\n", failVorrat, failPflanze, failInnen);
 
     if (rtcOK && storage_is_ok() && now - lastLogMs >= LOG_INTERVAL_MS) {
       lastLogMs = now;
@@ -4089,6 +4480,13 @@ void loop() {
       e.humidAusgang  = humidOutputOn;
       e.heizAusgang   = heizConfig.enabled && heizOutputOn;
       e.heizSteckdose = heizConfig.enabled ? steckdoseRelais(heizConfig.target_node_id, heizConfig.target_relay_bit) : -1;
+      {
+        bool vorh  = entfConfig.modus != ENTF_MODUS_AUS && entfConfig.node_id;
+        bool frisch = vorh && entfStatusFrisch() && (entfStatus.flags & DEHUM_F_UART_OK);
+        e.entfAusgang = !vorh ? -1 : (entfConfig.modus == ENTF_MODUS_MANUELL ? entfConfig.man_on : entfOutputOn) ? 1 : 0;
+        e.entfLaeuft  = frisch ? ((entfStatus.flags & DEHUM_F_ON) ? 1 : 0) : -1;
+        e.entfFeuchte = frisch ? entfStatus.ist : -1;
+      }
       for (uint8_t i = 0; i < BEHAELTER_ANZAHL; i++) {
         e.flowValid[i]   = flowMonitorState.log_pending[i];
         e.flowImpulse[i] = flowMonitorState.last_cycle_pulses[i];

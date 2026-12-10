@@ -60,6 +60,7 @@ typedef struct {
 #define NODE_TYPE_SOCKET     0x03   // Steckdose (allgemein)
 #define NODE_TYPE_LIGHT_SSR  0x05   // Licht-SSR (Sonnenauf/-untergang via Scheduler)
 #define NODE_TYPE_EC_METER   0x06   // EC-Handmessgeraet (meist ausgeschaltet -- kein Offline-Alarm)
+#define NODE_TYPE_DEHUM      0x07   // Entfeuchter (ESP32-C3 statt Midea-WLAN-Dongle, seit 12/2026)
 
 #define ESPNOW_DEFAULT_CHANNEL  6   // Fester Kanal wenn kein WLAN-Router
 
@@ -67,11 +68,34 @@ typedef struct {
 
 #define CMD_SET_PWM   0x01   // payload[1..2] = uint16 PWM (0–1000 = 0–100.0%)
 #define CMD_SET_ONOFF 0x02   // payload[1] = Bitmaske (Bit0=R1 Bit1=R2 Bit2=R3 Bit3=R4)
+// Entfeuchter: [1] an (0/1), [2] Modus (DEHUM_MODE_*), [3] Luefter (40/60/80), [4] Sollfeuchte %
+// Der Master schickt den Befehl regelmaessig (Lebenszeichen); bleibt er DEHUM_FALLBACK_MS aus,
+// schaltet der Node den Entfeuchter auf seine eigene Regelung (DEHUM_FALLBACK_SOLL) -- aber nur,
+// wenn der Master vorher gesteuert hat. [1] = DEHUM_CMD_FREIGABE: Master steuert nicht (Betriebsart
+// "nicht vorhanden"), Geraet bleibt wie es ist, kein Notbetrieb.
+#define CMD_DEHUM_SET 0x03
+#define DEHUM_CMD_FREIGABE 2
+#define DEHUM_CMD_LEN 5
+#define DEHUM_MODE_SOLL   1   // eigene Regelung auf Sollfeuchte
+#define DEHUM_MODE_DAUER  2   // Dauerbetrieb
+#define DEHUM_MODE_SMART  3
+#define DEHUM_MODE_DRY    4   // Waesche trocknen
+#define DEHUM_FALLBACK_MS   (10UL * 60UL * 1000UL)
+#define DEHUM_FALLBACK_SOLL 60
 
 // ========== Daten-Subtypen (MSG_SENSOR_DATA payload[0]) ==========
 
 #define SUBTYPE_RELAY_STATUS   0x10  // payload[1] = Bitmaske aktiver Relais
 #define SUBTYPE_PWM_STATUS     0x11  // payload[1..2]=CH1, payload[3..4]=CH2 (0-1000)
+
+// Entfeuchter-Status (alle 10 s und nach jeder Aenderung):
+//   [1] Flags (DEHUM_F_*)  [2] Modus  [3] Luefter  [4] Sollfeuchte %  [5] Ist-Feuchte % (Geraetesensor)
+//   [6..7] Temperatur * 10 [°C], int16 big-endian   [8] Fehlercode des Geraets (38 = Wasser voll/Tank fehlt)
+#define SUBTYPE_DEHUM_STATUS   0x13
+#define DEHUM_STATUS_LEN       9
+#define DEHUM_F_ON        0x01   // Entfeuchter laeuft (laut Geraet)
+#define DEHUM_F_UART_OK   0x02   // Geraet antwortet auf der seriellen Schnittstelle
+#define DEHUM_F_FALLBACK  0x04   // kein Befehl vom Master -> eigene Regelung (Notbetrieb)
 
 // EC-Messung vom EC-Meter (auf Tastendruck, nicht periodisch):
 //   [1]    Kategorie (EC_KAT_*)

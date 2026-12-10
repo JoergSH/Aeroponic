@@ -74,6 +74,11 @@ struct LogEntry {
     // Zeltheizung (1.27.0): Wunsch der Regelung (0/1) und Rueckmeldung der Steckdose (-1 = leer)
     bool     heizAusgang;
     int8_t   heizSteckdose;
+    // Entfeuchter (1.29.0): Vorgabe der Steuerung (-1 = nicht vorhanden), Rueckmeldung des Geraets
+    // (-1 = kein Status) und dessen eigene Feuchtemessung (-1 = keine)
+    int8_t   entfAusgang;
+    int8_t   entfLaeuft;
+    int16_t  entfFeuchte;
 };
 
 // Eigene, tagesuebergreifende Datei fuer die EC-Messungen vom EC-Meter (eine Zeile je Messung).

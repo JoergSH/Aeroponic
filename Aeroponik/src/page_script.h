@@ -2,6 +2,28 @@ R"rawliteral(
     <script>
         let updateInProgress = false;
 
+        // ===== fetch mit Zeitlimit (seit 1.27.7) =====
+        // Nach dem Aufwecken des Handys haengen Anfragen von vor dem Ruhezustand oft auf toten
+        // Verbindungen, bis das Betriebssystem nach 20-30 s aufgibt -- und blockieren solange die
+        // neuen (der Browser oeffnet nur wenige Verbindungen pro Geraet). Deshalb: GET-Anfragen
+        // bekommen ein Zeitlimit, und beim Zurueckkehren auf die Seite werden haengende
+        // abgebrochen und sofort neu abgefragt. Log-Downloads (grosse CSV) sind ausgenommen.
+        const FETCH_TIMEOUT_MS = 8000;
+        const fetchPending = new Set();
+        const fetchOrig = window.fetch.bind(window);
+        window.fetch = function (url, opts) {
+            opts = opts || {};
+            const method = (opts.method || 'GET').toUpperCase();
+            const u = String(url);
+            if (method !== 'GET' || opts.signal || u.indexOf('/api/logs') === 0) return fetchOrig(url, opts);
+            const ctl = new AbortController();
+            const tmr = setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS);
+            fetchPending.add(ctl);
+            return fetchOrig(url, Object.assign({}, opts, { signal: ctl.signal, cache: 'no-store' }))
+                .finally(() => { clearTimeout(tmr); fetchPending.delete(ctl); });
+        };
+        function fetchAbortAll() { fetchPending.forEach(c => c.abort()); fetchPending.clear(); }
+
         // ===== Sprachumschaltung (DE/EN) =====
         let currentLang = localStorage.getItem('aeroponik-ui-lang') || 'de';
         const I18N = {
@@ -45,6 +67,7 @@ R"rawliteral(
                 noActiveReservoirs: 'Keine aktiven Behälter',
                 active: 'Aktiv',
                 doseOnce: 'Einmal auslösen',
+                nurPumpe: 'Nur Pumpe (alle Düsen)',
                 doseRunning: (s) => 'Läuft... ' + s + 's',
                 doseWaiting: 'Wartet auf Automatik...',
                 openingLabel: 'Öffnung (s)',
@@ -78,6 +101,8 @@ R"rawliteral(
                 espnowDiscoveredHint: 'Diese Geräte haben sich gemeldet, werden aber ignoriert, bis sie gekoppelt sind. Ein Node, der zu einer anderen Steuerung gehört, erscheint hier nicht.',
                 pairBtn: 'Koppeln',
                 unpairBtn: 'Entkoppeln',
+                umwaelzManuell: m => 'manuell · noch ' + m + ' min',
+                nodeNotify: 'Telegram-Meldung, wenn dieser Node offline ist',
                 unpairConfirm: id => 'Node ' + id + ' entkoppeln? Er wird danach von dieser Steuerung ignoriert und kann an einer anderen gekoppelt werden.',
                 idConflict: 'ID schon vergeben',
                 noNodeId: 'Node ohne ID',
@@ -156,6 +181,7 @@ R"rawliteral(
                 noActiveReservoirs: 'No active reservoirs',
                 active: 'Active',
                 doseOnce: 'Run once',
+                nurPumpe: 'Pump only (all nozzles)',
                 doseRunning: (s) => 'Running... ' + s + 's',
                 doseWaiting: 'Waiting for automation...',
                 openingLabel: 'Opening (s)',
@@ -189,6 +215,8 @@ R"rawliteral(
                 espnowDiscoveredHint: 'These devices have announced themselves but are ignored until paired. A node belonging to another controller does not appear here.',
                 pairBtn: 'Pair',
                 unpairBtn: 'Unpair',
+                umwaelzManuell: m => 'manual · ' + m + ' min left',
+                nodeNotify: 'Telegram alert when this node is offline',
                 unpairConfirm: id => 'Unpair node ' + id + '? This controller will ignore it afterwards and it can be paired with another one.',
                 idConflict: 'ID already in use',
                 noNodeId: 'Node without ID',
@@ -278,7 +306,7 @@ R"rawliteral(
             if (ncc) ncc.innerHTML = '<div id="nodes_control_loading" style="text-align:center;color:#888;padding:30px;grid-column:1/-1;">' + t('loading') + '</div>';
             ventilKonfigGeladen = false;
             updateData(); updateVentile(); updateNodes(); updateRs485();
-            updateCo2Status(); updateHumidStatus(); updateHeizStatus(); updateFanStatus(); updateDwcStatus(); updateRaumlichtStatus(); updateGehaeuseFanStatus(); updateLueftmodulStatus();
+            updateCo2Status(); updateHumidStatus(); updateHeizStatus(); updateEntfStatus(); updateFanStatus(); updateDwcStatus(); updateRaumlichtStatus(); updateGehaeuseFanStatus(); updateLueftmodulStatus();
             loadTankKonfig(); loadZeitplan(); loadCo2Config(); loadHumidConfig(); loadHeizConfig(true); loadDwcConfig(); loadRaumlichtConfig(); loadGehaeuseFanConfig(); loadUmwaelzConfig(); loadDruckSensorConfigForm(); loadFanConfig(); loadLueftmodulConfig(); rs485OtaStartPolling();
             loadWifiConfigForm(); loadLogFileList(); loadRs485LogState(); loadOutputConfig(); loadNotifyConfigForm();
             updateSchedPhase();
@@ -309,6 +337,7 @@ R"rawliteral(
                 loadCo2Config();
                 loadHumidConfig();
                 loadHeizConfig();
+                loadEntfConfig();
                 loadDwcConfig();
                 loadRaumlichtConfig();
                 loadFanConfig();
@@ -415,7 +444,7 @@ R"rawliteral(
 
         // ===== Nodes =====
         function nodeTypeName(type) {
-            const names = { 1: t('nodeTypeLight'), 2: t('nodeTypeMultisensor'), 3: t('nodeTypeSocket'), 4: t('nodeTypeSpektrum'), 6: 'EC-Meter' };
+            const names = { 1: t('nodeTypeLight'), 2: t('nodeTypeMultisensor'), 3: t('nodeTypeSocket'), 4: t('nodeTypeSpektrum'), 6: 'EC-Meter', 7: currentLang === 'de' ? 'Entfeuchter' : 'Dehumidifier' };
             return names[type];
         }
         const nodesControlBuilt = new Set();
@@ -534,6 +563,9 @@ R"rawliteral(
                 }
                 h += `</div>`;
             }
+            h += `<label style="display:flex;align-items:center;gap:6px;margin-top:10px;font-size:0.85em;color:#555;cursor:pointer;">
+                <input type="checkbox" id="node_notify_${n.id}" ${n.notify !== false ? 'checked' : ''} onchange="setNodeNotify(${n.id}, this.checked)">
+                ${t('nodeNotify')}</label>`;
             h += `<div style="margin-top:10px;border-top:1px solid #eee;padding-top:8px;display:flex;gap:8px;align-items:center;">
                 <input type="file" id="fw_${n.id}" accept=".bin" style="display:none" onchange="handleFwFile(${n.id},this)">
                 <button onclick="document.getElementById('fw_${n.id}').click()"
@@ -684,6 +716,13 @@ R"rawliteral(
                     if (!d.success) alert(d.error || t('error'));
                     setTimeout(updateNodes, 600);
                 }).catch(() => alert(t('connectionError')));
+        }
+
+        function setNodeNotify(nodeId, on) {
+            fetch('/api/espnow/notify', { method: 'POST', headers: {'Content-Type':'application/json'},
+                                          body: JSON.stringify({ node_id: nodeId, on: on }) })
+                .then(r => r.json()).then(d => { if (!d.success) alert(t('error')); })
+                .catch(() => alert(t('connectionError')));
         }
 
         function espnowUnpair(nodeId) {
@@ -1444,6 +1483,129 @@ R"rawliteral(
 
         // Felder nur beim ersten Laden fuellen (sonst wuerden Eingaben ueberschrieben); onlyHint = nur Hinweis neu
         let heizConfigLoaded = false;
+        // ===== Entfeuchter (seit 1.29.0) =====
+        const ENTF_MODE_NAMES = { 1: ['Sollfeuchte', 'target humidity'], 2: ['Dauerbetrieb', 'continuous'], 3: ['Smart', 'smart'], 4: ['Trocknen', 'dry'] };
+        function entfModusSichtbar() {
+            const m = document.getElementById('entfModus').value;
+            document.getElementById('entfFelder').style.display     = m === '0' ? 'none' : '';
+            document.getElementById('entfAutoFelder').style.display = m === '1' ? 'grid' : 'none';
+            document.getElementById('entfManFelder').style.display  = m === '2' ? 'grid' : 'none';
+        }
+        function entfStatusText(d) {
+            const de = currentLang === 'de';
+            if (d.modus === 0) return de ? 'nicht vorhanden' : 'not present';
+            if (!d.node_id) return de ? '⚠ kein Node gewählt' : '⚠ no node selected';
+            if (!d.online) return de ? '⚠ Node offline' : '⚠ node offline';
+            if (!d.has) return de ? 'warte auf Status …' : 'waiting for status …';
+            if (!d.uart_ok) return de ? '⚠ Gerät antwortet nicht' : '⚠ device not answering';
+            const parts = [];
+            parts.push((d.on ? (de ? 'läuft' : 'running') : (de ? 'aus' : 'off')) +
+                       (d.on && d.lauf_s ? ' ' + Math.round(d.lauf_s / 60) + ' min' : ''));
+            const mn = ENTF_MODE_NAMES[d.mode];
+            if (mn) parts.push(mn[de ? 0 : 1]);
+            parts.push((de ? 'Gerät ' : 'device ') + d.dev_hum + ' % / ' + d.dev_temp + ' °C');
+            if (d.modus === 1) {
+                if (!d.vpd_enabled) parts.push(de ? '⚠ VPD-Regelung ist aus' : '⚠ VPD control is off');
+                else {
+                    if (d.vorlauf) parts.push(de ? 'Vorlauf Licht-aus' : 'lights-off lead');
+                    if (d.warten) parts.push(de ? 'wartet (Kompressorschutz)' : 'waiting (compressor protection)');
+                }
+            }
+            if (d.fallback) parts.push(de ? '⚠ Notbetrieb (kein Befehl)' : '⚠ fallback (no command)');
+            if (d.err === 38) parts.push(de ? '⚠ Wasser voll – Ablauf prüfen' : '⚠ water full – check drain');
+            else if (d.err) parts.push((de ? '⚠ Fehler ' : '⚠ error ') + d.err);
+            return parts.join(' · ');
+        }
+        function loadEntfConfig() {
+            fetch('/api/entf').then(r => r.json()).then(d => {
+                const sel = document.getElementById('entfNode');
+                if (sel) {
+                    const ids = d.nodes.slice();
+                    if (d.node_id && !ids.includes(d.node_id)) ids.push(d.node_id);
+                    sel.innerHTML = '<option value="0">—</option>' + ids.map(id => `<option value="${id}">Node ${id}</option>`).join('');
+                    sel.value = d.node_id || (ids.length === 1 ? ids[0] : 0);
+                }
+                document.getElementById('entfModus').value    = d.modus;
+                document.getElementById('entfFan').value      = d.fan;
+                document.getElementById('entfVorlauf').value  = d.vorlauf_min;
+                document.getElementById('entfNachlauf').value = d.nachlauf_min;
+                document.getElementById('entfMinAus').value   = d.min_aus_min;
+                document.getElementById('entfMinAn').value    = d.min_an_min;
+                document.getElementById('entfManOn').value    = d.man_on ? '1' : '0';
+                document.getElementById('entfManMode').value  = d.man_mode;
+                document.getElementById('entfManSoll').value  = d.man_soll;
+                entfModusSichtbar();
+                const st = document.getElementById('entfStatus');
+                if (st) st.textContent = entfStatusText(d);
+            }).catch(() => {});
+        }
+        function saveEntfConfig() {
+            const v = id => parseInt(document.getElementById(id).value);
+            const body = {
+                modus: v('entfModus'), node_id: v('entfNode') || 0, fan: v('entfFan'),
+                vorlauf_min: v('entfVorlauf'), nachlauf_min: v('entfNachlauf'),
+                min_aus_min: v('entfMinAus'), min_an_min: v('entfMinAn'),
+                man_on: document.getElementById('entfManOn').value === '1',
+                man_mode: v('entfManMode'), man_soll: v('entfManSoll')
+            };
+            const st = document.getElementById('entfSaveStatus');
+            fetch('/api/entf/save', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) })
+                .then(r => r.json()).then(d => {
+                    st.textContent = d.success ? '✓ ' + t('saved') : t('error');
+                    setTimeout(() => st.textContent = '', 2000);
+                    setTimeout(updateEntfStatus, 1500);
+                }).catch(() => { st.textContent = t('connectionError'); });
+        }
+        let entfHomeOn = false, entfHomeEditMs = 0;
+        function entfHomeSend(extra) {
+            entfHomeEditMs = Date.now();
+            const body = Object.assign({
+                man_mode: parseInt(document.getElementById('entfHomeMode').value),
+                fan:      parseInt(document.getElementById('entfHomeFan').value),
+                man_soll: parseInt(document.getElementById('entfHomeSoll').value)
+            }, extra || {});
+            fetch('/api/entf/save', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) })
+                .then(() => setTimeout(updateEntfStatus, 800)).catch(() => alert(t('connectionError')));
+        }
+        function entfHomeSave()   { entfHomeSend(); }
+        function entfHomeToggle() { entfHomeSend({ man_on: !entfHomeOn }); }
+        function updateEntfStatus() {
+            fetch('/api/entf').then(r => r.json()).then(d => {
+                const card = document.getElementById('entfStatusCard');
+                if (card) card.style.display = d.modus === 0 ? 'none' : '';
+                const badge = document.getElementById('entfBadge');
+                if (badge) {
+                    const ok = d.online && d.has && d.uart_ok;
+                    badge.textContent = !ok ? 'offline' : d.on ? t('on') : t('off');
+                    badge.style.background = !ok ? '#dc3545' : d.on ? '#28a745' : '#6c757d';
+                }
+                const info = document.getElementById('entfHomeInfo');
+                if (info) info.textContent = entfStatusText(d);
+                // Manueller Betrieb: Bedienelemente auf der Startseite (Werte nicht ueberschreiben,
+                // solange gerade daran gestellt wird)
+                const man = document.getElementById('entfHomeMan');
+                if (man) {
+                    man.style.display = d.modus === 2 ? '' : 'none';
+                    if (d.modus === 2) {
+                        entfHomeOn = !!d.man_on;
+                        const b = document.getElementById('entfHomeOnBtn');
+                        b.textContent = entfHomeOn ? (currentLang === 'de' ? '⏻ Ausschalten' : '⏻ Switch off')
+                                                   : (currentLang === 'de' ? '⏻ Einschalten' : '⏻ Switch on');
+                        b.style.background = entfHomeOn ? '#dc3545' : '#28a745';
+                        const act = document.activeElement;
+                        const setV = (id, v) => { const el = document.getElementById(id); if (el && el !== act && Date.now() - entfHomeEditMs > 4000) el.value = v; };
+                        setV('entfHomeMode', d.man_mode);
+                        setV('entfHomeFan', d.fan);
+                        setV('entfHomeSoll', d.man_soll);
+                        if (act !== document.getElementById('entfHomeSoll') && Date.now() - entfHomeEditMs > 4000)
+                            document.getElementById('entfHomeSollVal').textContent = d.man_soll + ' %';
+                    }
+                }
+                const st = document.getElementById('entfStatus');
+                if (st) st.textContent = entfStatusText(d);
+            }).catch(() => {});
+        }
+
         function loadHeizConfig(onlyHint) {
             fetch('/api/heiz').then(r => r.json()).then(d => {
                 const hint = document.getElementById('heizCapHint');
@@ -1942,7 +2104,47 @@ R"rawliteral(
                 document.getElementById('fanMaxSpeed').value       = d.max_speed ?? 100;
                 updateFanModeVisibility();
                 fanConfigLoaded = true;
+                fanTestPoll();   // laufende/letzte Kennlinien-Messung anzeigen
             }).catch(() => {});
+        }
+
+        // ===== MARS-Kennlinie messen (seit 1.27.4) =====
+        let fanTestTimer = null;
+        function fanTestRender(d) {
+            const L = (de, en) => document.documentElement.getAttribute('data-lang') === 'en' ? en : de;
+            const st = document.getElementById('fanTestStatus');
+            document.getElementById('fanTestBtn').style.display = d.active ? 'none' : '';
+            document.getElementById('fanTestAbortBtn').style.display = d.active ? '' : 'none';
+            st.textContent = d.active
+                ? L('Läuft: ' + d.pct + ' % (bis ' + d.end + ' %)', 'Running: ' + d.pct + ' % (up to ' + d.end + ' %)')
+                : (d.msg || '');
+            const res = document.getElementById('fanTestResult');
+            if (!d.steps || !d.steps.length) { res.innerHTML = ''; return; }
+            let h = '<table style="border-collapse:collapse;font-size:0.85em;"><tr>' +
+                    '<th style="text-align:right;padding:2px 10px;">' + L('Vorgabe', 'Set') + '</th>' +
+                    '<th style="text-align:right;padding:2px 10px;">' + L('Meldet', 'Reports') + '</th>' +
+                    '<th style="text-align:right;padding:2px 10px;">' + L('U/min', 'RPM') + '</th></tr>';
+            for (const [p, fb, rpm, fresh] of d.steps)
+                h += '<tr><td style="text-align:right;padding:2px 10px;">' + p + ' %</td>' +
+                     '<td style="text-align:right;padding:2px 10px;">' + fb + ' %</td>' +
+                     '<td style="text-align:right;padding:2px 10px;">' + rpm + (fresh ? '' : ' ?') + '</td></tr>';
+            res.innerHTML = h + '</table>';
+        }
+        function fanTestPoll() {
+            fetch('/api/fan/test').then(r => r.json()).then(d => {
+                fanTestRender(d);
+                clearTimeout(fanTestTimer);
+                if (d.active) fanTestTimer = setTimeout(fanTestPoll, 5000);
+            }).catch(() => { fanTestTimer = setTimeout(fanTestPoll, 10000); });
+        }
+        function fanTestStart() {
+            fetch('/api/fan/test/start', { method: 'POST' }).then(r => r.json()).then(d => {
+                if (!d.ok) { document.getElementById('fanTestStatus').textContent = d.error || t('error'); return; }
+                fanTestPoll();
+            }).catch(() => { document.getElementById('fanTestStatus').textContent = t('connectionError'); });
+        }
+        function fanTestAbort() {
+            fetch('/api/fan/test/abort', { method: 'POST' }).then(() => fanTestPoll()).catch(() => {});
         }
 
         // ===== RS485-Adress-Diagnose (MARS-Hydro-Luefter) =====
@@ -2464,7 +2666,10 @@ R"rawliteral(
                 const pctEl = document.getElementById('fanPercent');
                 // Taktbetrieb (Sollwert unter der Mindestdrehzahl des MARS-Luefters): Sollwert
                 // statt Rueckmeldung zeigen, die waere abwechselnd 25 % und 0 %
-                if (pctEl) pctEl.textContent = d.pulsed ? d.target + '% ⏱' : d.percent + '%';
+                // Manuell unter 28 %: der MARS laeuft mit seiner Mindestdrehzahl und meldet 25 % --
+                // den eingestellten Wert zeigen und kennzeichnen (seit 1.27.4)
+                const atFloor = !d.pulsed && d.target > 0 && d.target < 28 && d.percent >= d.target;
+                if (pctEl) pctEl.textContent = d.pulsed ? d.target + '% ⏱' : atFloor ? d.target + '% (min)' : d.percent + '%';
                 // RPM-Rueckmeldung gibt es nur vom MARS-Luefter (Tacho), das Analogmodul hat
                 // keinen Ruecklesewert dafuer.
                 const rpmBox = document.getElementById('fanRpmBox');
@@ -2486,7 +2691,8 @@ R"rawliteral(
 
                 const sliderRow = document.getElementById('fanManualSliderRow');
                 if (sliderRow) {
-                    const showSlider = d.enabled && d.mode === 0;
+                    // Nicht, solange die VPD-Regelung den Luefter fuehrt -- der Handwert wirkt dann nicht
+                    const showSlider = d.enabled && d.mode === 0 && !d.vpd;
                     sliderRow.style.display = showSlider ? 'block' : 'none';
                     if (showSlider && !fanSliderDragging) {
                         const sl = document.getElementById('fanManualSlider');
@@ -2503,6 +2709,16 @@ R"rawliteral(
         let ventilData = null;
         let ventilKonfigGeladen = false;
 
+        // Umwaelzpumpe manuell (Startseite): an = 30 min Dauerlauf, aus = zurueck in die Automatik
+        function umwaelzToggle() {
+            const b = document.getElementById('umwaelzBadge');
+            const on = !(b && b.dataset.man === '1');
+            fetch('/api/umwaelz/manuell', { method: 'POST', headers: {'Content-Type':'application/json'},
+                                            body: JSON.stringify({ on: on }) })
+                .then(r => r.json()).then(() => updateVentile())
+                .catch(() => alert(t('connectionError')));
+        }
+
         function updateVentile() {
             fetch('/api/ventile').then(r => r.json()).then(d => {
                 ventilData = d;
@@ -2515,8 +2731,11 @@ R"rawliteral(
                 // Status (Startseite) — eine Karte, jeden Poll neu befuellt, nur aktive Behälter.
                 // Die Box selbst ist nur sichtbar, wenn mindestens ein Behälter aktiv ist.
                 const statusCard = document.getElementById('behaelterStatusCard');
-                const anyActive  = d.behaelter.some(b => b.aktiv);
+                const anyActive  = d.nur_pumpe || d.behaelter.some(b => b.aktiv);
                 if (statusCard) statusCard.style.display = anyActive ? 'block' : 'none';
+                const npText = (d.np_spray ? '💧 ' + t('zustandAktiv') : t('zustandPause')) + ' · ' + d.np_timer_s + ' s';
+                const npSt = document.getElementById('npStatus');
+                if (npSt) npSt.textContent = d.nur_pumpe ? npText : '';
                 const pumpeBadge = document.getElementById('pumpeBadge');
                 if (pumpeBadge) {
                     pumpeBadge.textContent = d.pumpe_aktiv ? t('on') : t('off');
@@ -2526,7 +2745,11 @@ R"rawliteral(
                 if (umwaelzBadge) {
                     umwaelzBadge.textContent = d.umwaelzpumpe_aktiv ? t('on') : t('off');
                     umwaelzBadge.style.background = d.umwaelzpumpe_aktiv ? '#28a745' : '#6c757d';
+                    umwaelzBadge.dataset.man = d.umwaelz_manuell_s > 0 ? '1' : '0';
                 }
+                const umwaelzInfo = document.getElementById('umwaelzManInfo');
+                if (umwaelzInfo) umwaelzInfo.textContent = d.umwaelz_manuell_s > 0
+                    ? t('umwaelzManuell', Math.ceil(d.umwaelz_manuell_s / 60)) : '';
                 const lichtBadge = document.getElementById('lichtStatusBadge');
                 if (lichtBadge) {
                     lichtBadge.textContent = (d.licht_an ? '☀ ' : '🌙 ') + (d.licht_an ? t('phaseLicht') : t('phaseDunkel'));
@@ -2534,7 +2757,13 @@ R"rawliteral(
                 }
 
                 const statusContainer = document.getElementById('behaelterStatusCards');
-                if (statusContainer && anyActive) {
+                if (statusContainer && d.nur_pumpe) {
+                    statusContainer.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;">
+                            <span style="font-size:0.9em;">${t('nurPumpe')}</span>
+                            <span style="background:${d.np_spray ? '#28a745' : '#6c757d'};color:white;padding:2px 10px;border-radius:10px;font-size:0.85em;">${d.np_spray ? t('zustandAktiv') : t('zustandPause')}</span>
+                        </div>
+                        <div style="font-size:0.78em;color:#888;">${t('timerLabel')}: ${d.np_timer_s} s</div>`;
+                } else if (statusContainer && anyActive) {
                     let statusHtml = '';
                     for (let i = 0; i < d.behaelter.length; i++) {
                         const b = d.behaelter[i];
@@ -2554,6 +2783,12 @@ R"rawliteral(
                     document.getElementById('druckaufbau').value     = d.druckaufbau_s;
                     document.getElementById('dosierModus').value     = d.nach_menge ? '1' : '0';
                     document.getElementById('gleicheZeiten').checked = d.gleiche_zeiten;
+                    document.getElementById('bewModus').value        = d.nur_pumpe ? '1' : '0';
+                    document.getElementById('npSpray').value         = d.np_spruehen_s;
+                    document.getElementById('npPause').value         = d.np_pause_min;
+                    document.getElementById('npSprayDunkel').value   = d.np_spruehen_s_dunkel;
+                    document.getElementById('npPauseDunkel').value   = d.np_pause_min_dunkel;
+                    updateBewModus();
                     let html = '';
                     for (let i = 0; i < d.behaelter.length; i++) {
                         const b = d.behaelter[i];
@@ -2605,6 +2840,22 @@ R"rawliteral(
                     ventilKonfigGeladen = true;
                 }
             }).catch(() => {});
+        }
+
+        // Betriebsart Ventile / Nur Pumpe (seit 1.28.0): blendet die jeweils anderen Einstellungen aus
+        function updateBewModus() {
+            const np = document.getElementById('bewModus')?.value === '1';
+            const npf = document.getElementById('nurPumpeFields');
+            const vf  = document.getElementById('ventilModusFields');
+            if (npf) npf.style.display = np ? 'block' : 'none';
+            if (vf)  vf.style.display  = np ? 'none' : 'block';
+        }
+
+        function nurPumpeJetzt() {
+            fetch('/api/ventile/pumpe/jetzt', { method: 'POST' }).then(r => r.json()).then(d => {
+                if (!d.success) alert(d.error || t('error'));
+                updateVentile();
+            }).catch(() => alert(t('connectionError')));
         }
 
         // ===== Manueller Einzelzyklus pro Behaelter (Button auf jeder Behaelter-Karte) =====
@@ -2737,6 +2988,11 @@ R"rawliteral(
                 druckaufbau_s:  parseInt(document.getElementById('druckaufbau').value) || 0,
                 gleiche_zeiten: document.getElementById('gleicheZeiten').checked,
                 nach_menge:     document.getElementById('dosierModus').value === '1',
+                nur_pumpe:      document.getElementById('bewModus').value === '1',
+                np_spruehen_s:        parseInt(document.getElementById('npSpray').value) || 5,
+                np_pause_min:         parseInt(document.getElementById('npPause').value) || 5,
+                np_spruehen_s_dunkel: parseInt(document.getElementById('npSprayDunkel').value) || 5,
+                np_pause_min_dunkel:  parseInt(document.getElementById('npPauseDunkel').value) || 5,
                 behaelter: [...Array(BEHAELTER_ANZAHL).keys()].map(i => ({
                     aktiv:                  document.getElementById('aktiv' + i)?.checked ?? false,
                     oeffnungszeit_s:        parseInt(document.getElementById('oeffnung' + i)?.value ?? 5),
@@ -2987,7 +3243,20 @@ R"rawliteral(
             }).catch(() => {});
         }
 
-        setInterval(() => {
+        // Status-Abfrage alle 2 s. Laeuft die vorige Runde noch (langsames WLAN), wird die naechste
+        // ausgelassen statt Anfragen aufzustauen; im Hintergrund (Bildschirm aus) wird pausiert.
+        function pollTick() {
+            if (updateInProgress || document.hidden || fetchPending.size > 0) return;
+            pollRun();
+        }
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) return;
+            fetchAbortAll();
+            pollRun();
+        });
+        window.addEventListener('pageshow', e => { if (e.persisted) { fetchAbortAll(); pollRun(); } });
+        setInterval(pollTick, 2000);
+        function pollRun() {
             if (!updateInProgress) {
                 updateData();
                 updateVentile();
@@ -2996,6 +3265,7 @@ R"rawliteral(
                 updateCo2Status();
                 updateHumidStatus();
                 updateHeizStatus();
+                updateEntfStatus();
                 updateFanStatus();
                 updateFlowMonStatus();
                 updateOutputStatus();
@@ -3008,7 +3278,7 @@ R"rawliteral(
                 updatePcfStatus();
                 schedTick();
             }
-        }, 2000);
+        }
         applyLangButtons();
         applyThemeButton();
         applyOptionTranslations();
@@ -3019,6 +3289,7 @@ R"rawliteral(
         updateCo2Status();
         updateHumidStatus();
         updateHeizStatus();
+        updateEntfStatus();
         updateFanStatus();
         updateFlowMonStatus();
         updateManualDoseStatus();

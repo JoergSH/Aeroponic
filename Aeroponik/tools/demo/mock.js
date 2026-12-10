@@ -46,7 +46,8 @@
         tank: { hoehe_mm: 400, radius_unten_mm: 170, radius_oben_mm: 190, leer_abstand_mm: 430, min_mm: 60, max_mm: 360,
                 offset_mm: 0, sensor_type: 0, druck_null_raw: 0, druck_counts_pro_mm: 0 },
         flowmon: { enabled: true, toleranz_prozent: 10, erwartet_impulse_s: [3.5, 3.1, 3.9, 3.2] },
-        ventile: { druckaufbau_s: 8, gleiche_zeiten: true, nach_menge: true,
+        ventile: { druckaufbau_s: 8, gleiche_zeiten: true, nach_menge: true, nur_pumpe: false,
+                   np_spruehen_s: 5, np_pause_min: 5, np_spruehen_s_dunkel: 5, np_pause_min_dunkel: 10,
                    behaelter: [0, 1, 2, 3].map(i => ({ aktiv: true, oeffnungszeit_s: 12, pausenzeit_min: 5,
                                                         oeffnungszeit_s_dunkel: 10, pausenzeit_min_dunkel: 10,
                                                         menge_imp: i === 1 ? 50 : 40, menge_imp_dunkel: i === 1 ? 50 : 40 })) },
@@ -63,7 +64,7 @@
         { id: 22, type: 3, relay_mask: 0 },               // Steckdose Raumlicht
         { id: 31, type: 2 },                               // Multisensor per ESP-NOW (Ersatz/zweiter Sensor)
     ];
-    let rs485logOn = false, testState = 0, testMode = false, dose = null;
+    let rs485logOn = false, testState = 0, testMode = false, dose = null, umwaelzManBis = 0;
 
     // ---------------- Licht ----------------
     function lightLevel(min) {          // 0..1 laut Zeitplan
@@ -303,8 +304,11 @@
             return {
                 behaelter: cfg.ventile.behaelter.map((b, i) => Object.assign({}, b, vs[i])),
                 druckaufbau_s: cfg.ventile.druckaufbau_s, gleiche_zeiten: cfg.ventile.gleiche_zeiten,
-                nach_menge: cfg.ventile.nach_menge,
-                pumpe_aktiv: vs.some(v => v.zustand === 'Druckaufbau'), umwaelzpumpe_aktiv: umwaelzOn(), licht_an: s.lightOn,
+                nach_menge: cfg.ventile.nach_menge, nur_pumpe: cfg.ventile.nur_pumpe,
+                np_spruehen_s: cfg.ventile.np_spruehen_s, np_pause_min: cfg.ventile.np_pause_min,
+                np_spruehen_s_dunkel: cfg.ventile.np_spruehen_s_dunkel, np_pause_min_dunkel: cfg.ventile.np_pause_min_dunkel,
+                np_spray: cfg.ventile.nur_pumpe && (Math.floor(Date.now() / 1000) % 300) < 5, np_timer_s: Math.floor(Date.now() / 1000) % 300,
+                pumpe_aktiv: vs.some(v => v.zustand === 'Druckaufbau'), umwaelzpumpe_aktiv: umwaelzOn() || umwaelzManBis > Date.now(), umwaelz_manuell_s: Math.max(0, Math.ceil((umwaelzManBis - Date.now()) / 1000)), licht_an: s.lightOn,
             };
         },
         '/api/output/test': () => ({ state: testState, testmode: testMode, pending: false,
@@ -332,6 +336,10 @@
             node_state: relay(cfg.humid.target_node_id, cfg.humid.target_relay_bit), humid_online: true, humid_now: s.tentH,
             vpd: cfg.vpd.enabled && cfg.vpd.use_humid, pulse_pause: cfg.vpd.enabled && cfg.vpd.use_humid && !s.humidOn && s.lightOn,
             vpd_min: s.band[0], vpd_max: s.band[1] }),
+        '/api/entf': s => ({ modus: 1, node_id: 7, fan: 80, vorlauf_min: 30, nachlauf_min: 30, min_aus_min: 5, min_an_min: 5,
+            man_on: false, man_mode: 1, man_soll: 50, vpd_enabled: true, want_on: !s.lightOn, demand: !s.lightOn, warten: false,
+            vorlauf: false, online: true, has: true, on: !s.lightOn, uart_ok: true, fallback: false, mode: 2, dev_fan: 80,
+            dev_soll: 35, dev_hum: Math.round(s.tentH), dev_temp: s.tentT.toFixed(1), err: 0, lauf_s: s.lightOn ? 0 : 1260, age_s: 3, nodes: [7] }),
         '/api/heiz': s => Object.assign({}, cfg.heiz, { output_on: s.heizOn, warten: false,
             node_state: relay(cfg.heiz.target_node_id, cfg.heiz.target_relay_bit), temp_online: true, temp_now: s.tentT,
             light_on: s.lightOn, soll: s.heizSoll.toFixed(1),
@@ -360,6 +368,7 @@
         '/api/fan': s => Object.assign({}, cfg.fan, { vpd: cfg.vpd.enabled && cfg.vpd.use_fan, room_ok: true, room_temp: s.roomT,
             online: true, percent: s.fanPct, rpm: s.fanRpm, target: s.fanPct, pulsed: false,
             vpd_leaf: s.vpdLeaf, soll_min: s.band[0], soll_max: s.band[1] }),
+        '/api/fan/test': () => ({ active: false, pct: 0, start: 15, end: 35, step_s: 20, msg: '', steps: [] }),
         '/api/output': () => Object.assign({}, cfg.output, { analog_online: true, analog_ch1_raw: 1228, analog_ch2_raw: 0, gp8403_online: false }),
         '/api/wifi': () => ({ ssid: cfg.wifi.ssid, has_password: true, ap_active: false, connected: true, ip: '192.0.2.10',
             ap_ssid: 'Aeroponik-Setup', ap_ip: '192.168.4.1' }),
@@ -397,11 +406,12 @@
         }
         switch (path) {
             case '/api/ventile/config':
-                for (const k of ['druckaufbau_s', 'gleiche_zeiten', 'nach_menge']) if (k in b) cfg.ventile[k] = b[k];
+                for (const k of ['druckaufbau_s', 'gleiche_zeiten', 'nach_menge', 'nur_pumpe', 'np_spruehen_s', 'np_pause_min', 'np_spruehen_s_dunkel', 'np_pause_min_dunkel']) if (k in b) cfg.ventile[k] = b[k];
                 if (Array.isArray(b.behaelter)) b.behaelter.forEach((x, i) => Object.assign(cfg.ventile.behaelter[i], x));
                 return { success: true };
             case '/api/espnow/relay': { const n = nodes.find(x => x.id === b.node_id); if (n) n.relay_mask = b.mask; return { success: true }; }
             case '/api/raumlicht/toggle': cfg.raumlicht.on = !cfg.raumlicht.on; return { success: true };
+            case '/api/ventile/pumpe/jetzt': return { success: cfg.ventile.nur_pumpe };
             case '/api/ventile/dose/start': dose = { index: b.index || 0, end: Date.now() + 1000 * ((b.sekunden || b.seconds || 5) + 8) };
                 return { success: true };
             case '/api/output/test':
@@ -409,8 +419,9 @@
                 if ('index' in b) testState = b.on ? (testState | (1 << b.index)) : (testState & ~(1 << b.index));
                 if (!testMode) testState = 0;
                 return { success: true };
+            case '/api/umwaelz/manuell': umwaelzManBis = b.on ? Date.now() + 30 * 60000 : 0; return { success: true };
             case '/api/rs485log': rs485logOn = !!b.enabled; return { success: true, enabled: rs485logOn, file: rs485logOn ? '/rs485_demo.txt' : '' };
-            case '/api/espnow/pwm': case '/api/espnow/pair': case '/api/espnow/unpair': case '/api/logs/delete':
+            case '/api/espnow/pwm': case '/api/espnow/pair': case '/api/espnow/unpair': case '/api/espnow/notify': case '/api/logs/delete':
             case '/api/notify/test': case '/api/ds18b20/assign':
                 return { success: true };
             default:

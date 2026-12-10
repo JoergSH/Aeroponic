@@ -36,7 +36,11 @@ R"rawliteral(
                     </div>
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;">
                         <span style="font-size:0.9em;"><span class="de">Umwälzpumpe</span><span class="en">Circulation pump</span></span>
-                        <span id="umwaelzBadge" style="background:#6c757d;color:white;padding:2px 10px;border-radius:10px;font-size:0.85em;">--</span>
+                        <span style="display:flex;align-items:center;gap:8px;">
+                            <span id="umwaelzManInfo" style="font-size:0.78em;color:#888;"></span>
+                            <button id="umwaelzBadge" onclick="umwaelzToggle()" title="An/Aus (manuell, max. 30 min)"
+                                style="background:#6c757d;color:white;padding:2px 10px;border:none;border-radius:10px;font-size:0.85em;cursor:pointer;">--</button>
+                        </span>
                     </div>
                     <!-- Gehäuselüfter: nur An/Aus (Temperatur bewusst nicht auf der Startseite) -->
                     <div id="gehaeuseFanRow" style="display:none;justify-content:space-between;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid #eee;">
@@ -137,6 +141,39 @@ R"rawliteral(
                     <div class="status-pair" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:0.95em;margin-top:10px;">
                         <div class="sensor-box" style="padding:8px;"><div class="sensor-value" style="font-size:1.4em;" id="heizStatusNow">--</div><div class="sensor-unit">°C <span class="de">Zelt</span><span class="en">tent</span></div></div>
                         <div class="sensor-box" style="padding:8px;"><div class="sensor-value" style="font-size:1.4em;" id="heizStatusSoll">--</div><div class="sensor-unit" id="heizStatusSollUnit">°C Soll</div></div>
+                    </div>
+                </div>
+
+                <!-- Entfeuchter (entfctrl.h) -->
+                <div class="status-box-info" id="entfStatusCard" style="display:none;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                        <strong>🏜️ <span class="de">Entfeuchter</span><span class="en">Dehumidifier</span></strong>
+                        <span id="entfBadge" style="background:#6c757d;color:white;padding:2px 10px;border-radius:10px;font-size:0.85em;">--</span>
+                    </div>
+                    <div style="font-size:0.85em;color:#6c757d;margin-top:8px;" id="entfHomeInfo">--</div>
+                    <!-- Manueller Betrieb: direkt hier bedienbar (seit 1.29.0) -->
+                    <div id="entfHomeMan" style="display:none;margin-top:10px;">
+                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:0.85em;">
+                            <button id="entfHomeOnBtn" onclick="entfHomeToggle()" style="grid-column:1/-1;border:none;color:white;padding:8px;border-radius:5px;cursor:pointer;background:#6c757d;">--</button>
+                            <label><span class="de">Modus</span><span class="en">Mode</span><br>
+                                <select id="entfHomeMode" onchange="entfHomeSave()" style="padding:5px;border:1px solid #ddd;border-radius:4px;width:100%;">
+                                    <option value="1" class="i18n-opt" data-de="Sollfeuchte" data-en="Target humidity">Sollfeuchte</option>
+                                    <option value="2" class="i18n-opt" data-de="Dauerbetrieb" data-en="Continuous">Dauerbetrieb</option>
+                                    <option value="3" class="i18n-opt" data-de="Smart" data-en="Smart">Smart</option>
+                                    <option value="4" class="i18n-opt" data-de="Trocknen" data-en="Dry">Trocknen</option>
+                                </select></label>
+                            <label><span class="de">Lüfter</span><span class="en">Fan</span><br>
+                                <select id="entfHomeFan" onchange="entfHomeSave()" style="padding:5px;border:1px solid #ddd;border-radius:4px;width:100%;">
+                                    <option value="40" class="i18n-opt" data-de="niedrig" data-en="low">niedrig</option>
+                                    <option value="60" class="i18n-opt" data-de="mittel" data-en="medium">mittel</option>
+                                    <option value="80" class="i18n-opt" data-de="hoch" data-en="high">hoch</option>
+                                </select></label>
+                            <label style="grid-column:1/-1;"><span class="de">Sollfeuchte (%)</span><span class="en">Target humidity (%)</span>
+                                <div style="display:flex;gap:6px;align-items:center;">
+                                    <input type="range" id="entfHomeSoll" min="35" max="85" step="5" oninput="document.getElementById('entfHomeSollVal').textContent=this.value+' %'" onchange="entfHomeSave()" style="flex:1;">
+                                    <span id="entfHomeSollVal" style="min-width:42px;text-align:right;">--</span>
+                                </div></label>
+                        </div>
                     </div>
                 </div>
 

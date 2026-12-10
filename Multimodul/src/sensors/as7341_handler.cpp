@@ -44,6 +44,18 @@ static float K_PPFD[8];                          // in as7341_init() berechnet, 
 // PAR-Referenzgeraet abgeglichen -- spaeter mit OSLON-LEDs/PAR-Messgeraet ersetzen.
 static const float K_CAL = 0.117f;               // siehe Licht-Meter/src/main.cpp (gleicher Sensor/gleiche Einstellungen)
 
+// Diffusor vor dem Sensor (seit FW 1.3.6): der Diffusor daempft nicht alle Wellenlaengen gleich
+// stark, deshalb ein Faktor je Kanal (Rohwert ohne / Rohwert mit Diffusor). Bestimmt am 03.12.2026
+// mit dem Licht-Meter (gleicher AS7341, gleiches Diffusor-Material), je eine Messung an derselben
+// Stelle -- identisch zu Licht-Meter/src/main.cpp:
+//   ohne: f=[1206,1771,884,3982,7478,8863,5981,2283]  (PPFD 480)
+//   mit:  f=[ 302, 608,269,1031,2009,2611,2092, 918]  (PPFD 140)
+static const float DIFF_FACTOR[8] = { 3.993f, 2.913f, 3.286f, 3.862f, 3.722f, 3.394f, 2.859f, 2.487f };
+static bool diffuser_on = false;
+
+void as7341_set_diffuser(bool on) { diffuser_on = on; }
+bool as7341_get_diffuser()        { return diffuser_on; }
+
 // ADC-Vollausschlag = (ATIME+1)*(ASTEP+1) (Datasheet Equation 2), bei ATIME=35/ASTEP=999 also
 // 36000, NICHT 65535 -- die alte feste Schwelle 60000 fuer die Auto-Gain-Saettigungserkennung
 // konnte dadurch nie erreicht werden.
@@ -198,25 +210,38 @@ static bool process_reading() {
 
     // PPFD via physikalisches Modell — Normierung auf GAIN_1X (Kalibrierungsreferenz, Index 1),
     // K_PPFD ist fuer genau diese Normierung hergeleitet (siehe compute_ppfd_weights()).
+    // Mit Diffusor: je Kanal auf "ohne Diffusor" zurueckrechnen (Auto-Gain/Saettigung oben bleiben
+    // bei den Rohwerten -- die begrenzt der ADC).
+    float corr[8];
+    for (int i = 0; i < 8; i++) corr[i] = (float)ch[i] * (diffuser_on ? DIFF_FACTOR[i] : 1.0f);
+
     float scale = 1.0f / GAIN_FACTOR[gain_idx];  // bei GAIN_1X: scale = 1.0
     float ppfd = 0.0f;
-    for (int i = 0; i < 8; i++) ppfd += K_PPFD[i] * ((float)ch[i] * scale);
+    for (int i = 0; i < 8; i++) ppfd += K_PPFD[i] * (corr[i] * scale);
     ppfd *= K_CAL;
     if (ppfd < 0.0f) ppfd = 0.0f;
 
+    // Kanaele: der Master nutzt nur das Verhaeltnis untereinander (main.cpp skaliert auf 0-255 vom
+    // staerksten Kanal). Mit Diffusor deshalb korrigiert /4 abgelegt -- passt so in uint16
+    // (Rohwert max. 36000 x Faktor max. ~4).
+    const float chDiv = diffuser_on ? 4.0f : 1.0f;
+    uint16_t out[8];
+    for (int i = 0; i < 8; i++) out[i] = (uint16_t)(corr[i] / chDiv + 0.5f);
+
     result.ppfd_dppfd = (uint16_t)(ppfd * 10.0f + 0.5f);
-    result.ch_415nm   = ch[0];
-    result.ch_445nm   = ch[1];
-    result.ch_480nm   = ch[2];
-    result.ch_515nm   = ch[3];
-    result.ch_555nm   = ch[4];
-    result.ch_590nm   = ch[5];
-    result.ch_630nm   = ch[6];
-    result.ch_680nm   = ch[7];
+    result.ch_415nm   = out[0];
+    result.ch_445nm   = out[1];
+    result.ch_480nm   = out[2];
+    result.ch_515nm   = out[3];
+    result.ch_555nm   = out[4];
+    result.ch_590nm   = out[5];
+    result.ch_630nm   = out[6];
+    result.ch_680nm   = out[7];
     result.gain       = (uint8_t)gain_idx;
 
-    Serial.printf("[AS7341] Gain %sx  max=%u  PPFD=%s%s\n",
+    Serial.printf("[AS7341] Gain %sx  max=%u  PPFD=%s%s%s\n",
                   String(GAIN_FACTOR[gain_idx], 1).c_str(), max_ch, String(ppfd, 1).c_str(),
+                  diffuser_on ? "  (Diffusor)" : "",
                   (sat_flags & 0x18) ? "  (gesaettigt, Gain bereits minimal!)" : "");
 
     as_state = AS_DONE;
