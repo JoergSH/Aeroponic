@@ -5,48 +5,11 @@ R"rawliteral(
         <div id="startseiteTab" class="tab-content active">
             <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:15px;">
 
-                <!-- Messwerte (alles außer PPFD). Zeltwerte zuerst und gross (wichtiger), die
-                     Aeroponik-/Behaelterwerte darunter kompakt. -->
+                <!-- Messwerte Zelt (alles außer PPFD). Aeroponik-Werte, Behaelter und Pumpen
+                     stehen seit FW 1.31.0 oben im Reiter Aeroponik. -->
                 <div class="status-box-info">
-                    <strong>📊 <span class="de">Messwerte</span><span class="en">Readings</span></strong>
+                    <strong>🌡️ <span class="de">Zeltwerte</span><span class="en">Tent</span></strong>
                     <div id="messwerteExtra"></div>
-                    <div style="margin-top:10px;font-size:0.8em;color:#6c757d;"><span class="de">Aeroponik</span><span class="en">Aeroponics</span></div>
-                    <!-- Flex statt festem 4er-Raster: ist der Drucksensor abgeschaltet (Box versteckt),
-                         teilen sich Vorrat/Pflanze/Fuellstand die Zeile ohne Luecke -->
-                    <div style="display:flex;gap:6px;font-size:0.95em;margin-top:4px;" class="aero-row">
-                        <div class="sensor-box" style="padding:6px;"><div class="sensor-value" style="font-size:1.0em;" id="tempVorrat">--</div><div class="sensor-unit">°C <span class="de">Vorrat</span><span class="en">Reservoir</span></div></div>
-                        <div class="sensor-box" style="padding:6px;"><div class="sensor-value" style="font-size:1.0em;" id="tempPflanze">--</div><div class="sensor-unit">°C <span class="de">Pflanze</span><span class="en">Plant</span></div></div>
-                        <div class="sensor-box" id="druckSensorBox" style="padding:6px;"><div class="sensor-value" style="font-size:1.0em;" id="druckBar">--</div><div class="sensor-unit">bar <span class="de">Druck</span><span class="en">Pressure</span></div></div>
-                        <div class="sensor-box" style="padding:6px;"><div class="sensor-value" style="font-size:1.0em;" id="volumenLiter">--</div><div class="sensor-unit">L <span class="de">Füllstand</span><span class="en">Fill Level</span></div></div>
-                    </div>
-                </div>
-
-                <!-- Ventile-Status: Box nur sichtbar wenn mind. ein Behälter aktiv ist -->
-                <div class="status-box-info" id="behaelterStatusCard" style="display:none;">
-                    <strong>🚿 <span class="de">Behälter</span><span class="en">Reservoirs</span></strong>
-                    <div id="behaelterStatusCards"></div>
-                </div>
-
-                <!-- Pumpe & Umwälzpumpe (beide automatisch) -->
-                <div class="status-box-info">
-                    <strong>💧 <span class="de">Pumpe &amp; Umwälzpumpe</span><span class="en">Pump &amp; Circulation Pump</span></strong>
-                    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;">
-                        <span style="font-size:0.9em;"><span class="de">Pumpe</span><span class="en">Pump</span></span>
-                        <span id="pumpeBadge" style="background:#6c757d;color:white;padding:2px 10px;border-radius:10px;font-size:0.85em;">--</span>
-                    </div>
-                    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;">
-                        <span style="font-size:0.9em;"><span class="de">Umwälzpumpe</span><span class="en">Circulation pump</span></span>
-                        <span style="display:flex;align-items:center;gap:8px;">
-                            <span id="umwaelzManInfo" style="font-size:0.78em;color:#888;"></span>
-                            <button id="umwaelzBadge" onclick="umwaelzToggle()" title="An/Aus (manuell, max. 30 min)"
-                                style="background:#6c757d;color:white;padding:2px 10px;border:none;border-radius:10px;font-size:0.85em;cursor:pointer;">--</button>
-                        </span>
-                    </div>
-                    <!-- Gehäuselüfter: nur An/Aus (Temperatur bewusst nicht auf der Startseite) -->
-                    <div id="gehaeuseFanRow" style="display:none;justify-content:space-between;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid #eee;">
-                        <span style="font-size:0.9em;">🌀 <span class="de">Gehäuselüfter</span><span class="en">Enclosure Fan</span></span>
-                        <span id="gehaeuseFanBadge" style="background:#6c757d;color:white;padding:2px 10px;border-radius:10px;font-size:0.85em;">--</span>
-                    </div>
                 </div>
 
                 <!-- Licht (PPFD) & Zeitplan -->
@@ -174,18 +137,6 @@ R"rawliteral(
                                     <span id="entfHomeSollVal" style="min-width:42px;text-align:right;">--</span>
                                 </div></label>
                         </div>
-                    </div>
-                </div>
-
-                <!-- Raumlicht: manueller Schalter, nur sichtbar sobald im Klima-Tab ein Ausgang
-                     ausgewaehlt wurde (siehe updateRaumlichtStatus()). -->
-                <div class="status-box-info" id="raumlichtStatusCard" style="display:none;">
-                    <div style="display:flex;justify-content:space-between;align-items:center;">
-                        <strong>💡 <span class="de">Raumlicht</span><span class="en">Room Light</span></strong>
-                        <span id="raumlichtOfflineBadge" style="display:none;background:#6c757d;color:white;padding:2px 10px;border-radius:10px;font-size:0.85em;"><span class="de">Offline</span><span class="en">Offline</span></span>
-                    </div>
-                    <div style="margin-top:12px;">
-                        <button id="raumlichtToggleBtn" onclick="toggleRaumlicht()" class="button" style="width:100%;padding:12px;font-size:1em;border:none;border-radius:6px;cursor:pointer;">--</button>
                     </div>
                 </div>
             </div>

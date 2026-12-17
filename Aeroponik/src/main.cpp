@@ -960,6 +960,9 @@ void handleApiData() {
   } else {
     doc["wifiMode"]  = "STA";
     doc["ipAddress"] = WiFi.localIP().toString();
+    doc["wifiOk"]    = (WiFi.status() == WL_CONNECTED);   // WLAN-Symbol im Kopf (seit 1.31.0)
+    doc["wifiRssi"]  = WiFi.RSSI();
+    doc["wifiSsid"]  = WiFi.SSID();
   }
   if (ethConnected) {
     doc["ethIP"]  = ETH.localIP().toString();

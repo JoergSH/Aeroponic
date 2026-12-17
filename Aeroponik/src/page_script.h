@@ -331,19 +331,28 @@ R"rawliteral(
                 loadTankKonfig();
                 loadUmwaelzConfig();
                 loadDruckSensorConfigForm();
-            } else if (tabName === 'klima') {
+            } else if (tabName === 'licht') {
                 loadOutputConfig();
                 loadZeitplan();
+                loadRaumlichtConfig();
+            } else if (tabName === 'klima') {
+                loadOutputConfig();
                 loadCo2Config();
                 loadHumidConfig();
                 loadHeizConfig();
                 loadEntfConfig();
-                loadRaumlichtConfig();
                 loadFanConfig();
                 loadLueftmodulConfig();
             } else if (tabName === 'charts') {
                 if (typeof chartsOnShow === 'function') chartsOnShow();   // siehe page_charts.h
             }
+        }
+
+        function setWifiIcon(ok, title) {
+            const el = document.getElementById('wifiIcon');
+            if (!el) return;
+            el.classList.toggle('off', !ok);
+            el.title = title;
         }
 
         function updateData() {
@@ -392,14 +401,19 @@ R"rawliteral(
                         if (d.ens160Ok) document.getElementById('ens160Co2').textContent = d.ens160Co2;
                     }
 
-                    const wifiEl = document.getElementById('wifiMode');
-                    if (d.wifiMode === 'AP') {
-                        wifiEl.innerHTML = t('accessPoint') + '<br>IP: ' + d.ipAddress;
-                        wifiEl.style.backgroundColor = '#d1ecf1';
-                    } else {
-                        wifiEl.innerHTML = t('wifiConnected') + '<br>IP: ' + d.ipAddress;
-                        wifiEl.style.backgroundColor = '#d4edda';
-                    }
+                    // WLAN-Symbol im Kopf + IP-Felder auf der Systemseite (seit 1.31.0)
+                    const ap = d.wifiMode === 'AP';
+                    setWifiIcon(!ap && d.wifiOk !== false,
+                        ap ? t('accessPoint') + ' — IP ' + d.ipAddress
+                           : (d.wifiOk === false ? (currentLang === 'en' ? 'WiFi disconnected' : 'WLAN getrennt')
+                                                 : t('wifiConnected') + ' — ' + (d.wifiSsid || '') + ', IP ' + d.ipAddress +
+                                                   (d.wifiRssi !== undefined ? ', ' + d.wifiRssi + ' dBm' : '')));
+                    const wip = document.getElementById('wifiIp');
+                    if (wip) wip.textContent = (ap || d.wifiOk !== false) ? d.ipAddress : '--';
+                    const wipl = document.getElementById('wifiIpLabel');
+                    if (wipl) wipl.textContent = ap ? 'IP Hotspot' : 'IP WLAN';
+                    const eb = document.getElementById('ethIpBox');
+                    if (eb) { eb.style.display = d.ethIP ? '' : 'none'; if (d.ethIP) document.getElementById('ethIp').textContent = d.ethIP; }
 
                     if (d.freeHeap !== undefined) {
                         document.getElementById('freeHeap').textContent    = Math.round(d.freeHeap / 1024) + ' KB';
@@ -415,7 +429,7 @@ R"rawliteral(
                         if (rr && d.lastResetReason) rr.textContent = d.lastResetReason;
                     }
                 })
-                .catch(() => {});
+                .catch(() => setWifiIcon(false, currentLang === 'en' ? 'Controller not reachable' : 'Steuerung nicht erreichbar'));
         }
 
         function startUpdate() {
@@ -483,11 +497,11 @@ R"rawliteral(
         }
 
         // VPD steht bewusst nicht hier: der Luft-VPD verwirrte neben dem geregelten Blatt-VPD.
-        // Ist/Ziel (Blatt) zeigt die Abluftluefter-Karte, Details der Klima-Tab.
+        // Ist/Ziel (Blatt) zeigt die Abluftluefter-Karte, Details der Klima-Reiter.
         function messwerteBlockHtml(key, label, online, temp, hum, co2, warn) {
             return `<div class="sensor-box" style="padding:8px;margin-top:8px;text-align:left;" id="msw_block_${key}">
                 <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.8em;color:#6c757d;">
-                    <span>${label}</span>
+                    <span>${key === 'zelt' ? '' : label}</span>
                     <span id="msw_badge_${key}" style="background:${online?'#28a745':'#dc3545'};color:white;padding:1px 8px;border-radius:8px;font-size:0.85em;">${online?'Online':'Offline'}</span>
                 </div>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
@@ -1714,24 +1728,18 @@ R"rawliteral(
         }
 
         // Startseite: Karte nur sichtbar, sobald ein Ausgang ausgewaehlt wurde (target_node_id != 0).
+        // Raumlicht-Knopf im Kopf (seit 1.31.0): sichtbar sobald ein Ausgang gewaehlt ist
         function updateRaumlichtStatus() {
             fetch('/api/raumlicht').then(r => r.json()).then(d => {
-                const card = document.getElementById('raumlichtStatusCard');
-                if (!card) return;
-                card.style.display = d.target_node_id ? 'block' : 'none';
+                const btn = document.getElementById('raumlichtBtn');
+                if (!btn) return;
+                btn.style.display = d.target_node_id ? '' : 'none';
                 if (!d.target_node_id) return;
-
-                const offlineBadge = document.getElementById('raumlichtOfflineBadge');
-                if (offlineBadge) offlineBadge.style.display = d.online ? 'none' : 'inline-block';
-
-                const btn = document.getElementById('raumlichtToggleBtn');
-                if (btn) {
-                    btn.disabled = !d.online;
-                    btn.style.opacity = d.online ? '1' : '0.5';
-                    btn.style.background = d.output_on ? '#28a745' : '#6c757d';
-                    btn.style.color = 'white';
-                    btn.textContent = d.output_on ? t('on') : t('off');
-                }
+                btn.disabled = !d.online;
+                btn.classList.toggle('on', !!(d.online && d.output_on));
+                const z = !d.online ? 'offline'
+                        : (d.output_on ? t('on') : t('off'));
+                btn.title = (currentLang === 'en' ? 'Room light: ' : 'Raumlicht: ') + z;
             }).catch(() => {});
         }
 
@@ -2219,12 +2227,12 @@ R"rawliteral(
             }).catch(() => {});
         }
 
-        function saveOutputConfigForm() {
+        function saveOutputConfigForm(statusId) {   // statusId: Statusfeld des Reiters (Licht/Klima)
             const lightOutput = parseInt(document.getElementById('outputLight').value);
             let lightSel = 0;
             document.querySelectorAll('.outputLightSel').forEach(cb => { if (cb.checked) lightSel |= 1 << parseInt(cb.value); });
             const lightNode = parseInt(document.getElementById('outputLightNode').value) || 0;
-            const st0 = document.getElementById('outputSaveStatus');
+            const st0 = document.getElementById(statusId || 'outputSaveStatus');
             if (lightOutput == 5 && (!lightNode || !lightSel)) {
                 st0.style.color = '#dc3545';
                 st0.textContent = currentLang === 'en' ? 'Select a socket node and at least one output' : 'Steckdosen-Node und mindestens einen Ausgang wählen';
@@ -2236,7 +2244,7 @@ R"rawliteral(
                 light_node:   lightNode,
                 light_sel:    lightSel || 1,
             };
-            const st = document.getElementById('outputSaveStatus');
+            const st = document.getElementById(statusId || 'outputSaveStatus');
             fetch('/api/output/save', {
                 method: 'POST',
                 headers: {'Content-Type':'application/json'},

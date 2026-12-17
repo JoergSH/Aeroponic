@@ -4,6 +4,45 @@ R"rawliteral(
         <!-- ============================================================ -->
         <div id="aeroponikTab" class="tab-content">
 
+            <!-- Live-Status: Messwerte, Behaelter, Pumpen (seit FW 1.31.0 hier statt auf der Startseite) -->
+            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:15px;margin-bottom:20px;">
+                <div class="status-box-info">
+                    <strong>📊 <span class="de">Messwerte</span><span class="en">Readings</span></strong>
+                    <!-- Flex statt festem 4er-Raster: ist der Drucksensor abgeschaltet (Box versteckt),
+                         teilen sich Vorrat/Pflanze/Fuellstand die Zeile ohne Luecke -->
+                    <div style="display:flex;gap:6px;font-size:0.95em;margin-top:10px;" class="aero-row">
+                        <div class="sensor-box" style="padding:6px;"><div class="sensor-value" style="font-size:1.2em;" id="tempVorrat">--</div><div class="sensor-unit">°C <span class="de">Vorrat</span><span class="en">Reservoir</span></div></div>
+                        <div class="sensor-box" style="padding:6px;"><div class="sensor-value" style="font-size:1.2em;" id="tempPflanze">--</div><div class="sensor-unit">°C <span class="de">Pflanze</span><span class="en">Plant</span></div></div>
+                        <div class="sensor-box" id="druckSensorBox" style="padding:6px;"><div class="sensor-value" style="font-size:1.2em;" id="druckBar">--</div><div class="sensor-unit">bar <span class="de">Druck</span><span class="en">Pressure</span></div></div>
+                        <div class="sensor-box" style="padding:6px;"><div class="sensor-value" style="font-size:1.2em;" id="volumenLiter">--</div><div class="sensor-unit">L <span class="de">Füllstand</span><span class="en">Fill Level</span></div></div>
+                    </div>
+                </div>
+
+                <!-- Ventile-Status: Box nur sichtbar wenn mind. ein Behälter aktiv ist -->
+                <div class="status-box-info" id="behaelterStatusCard" style="display:none;">
+                    <strong>🚿 <span class="de">Behälter</span><span class="en">Reservoirs</span></strong>
+                    <div id="behaelterStatusCards"></div>
+                </div>
+
+                <!-- Pumpe & Umwälzpumpe (beide automatisch) -->
+                <div class="status-box-info">
+                    <strong>💧 <span class="de">Pumpe &amp; Umwälzpumpe</span><span class="en">Pump &amp; Circulation Pump</span></strong>
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;">
+                        <span style="font-size:0.9em;"><span class="de">Pumpe</span><span class="en">Pump</span></span>
+                        <span id="pumpeBadge" style="background:#6c757d;color:white;padding:2px 10px;border-radius:10px;font-size:0.85em;">--</span>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;">
+                        <span style="font-size:0.9em;"><span class="de">Umwälzpumpe</span><span class="en">Circulation pump</span></span>
+                        <span style="display:flex;align-items:center;gap:8px;">
+                            <span id="umwaelzManInfo" style="font-size:0.78em;color:#888;"></span>
+                            <button id="umwaelzBadge" onclick="umwaelzToggle()" title="An/Aus (manuell, max. 30 min)"
+                                style="background:#6c757d;color:white;padding:2px 10px;border:none;border-radius:10px;font-size:0.85em;cursor:pointer;">--</button>
+                        </span>
+                    </div>
+                </div>
+
+            </div>
+
             <!-- Tank-Konfiguration -->
             <h3 class="section-heading">🪣 <span class="de">Tank-Konfiguration</span><span class="en">Tank Configuration</span></h3>
             <div id="tankConfigSection">

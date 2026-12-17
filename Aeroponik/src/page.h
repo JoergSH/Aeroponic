@@ -1,6 +1,6 @@
 // page.h - Web Interface für ESP32 Aeroponik
 // HTML-Inhalt pro Tab liegt in eigenen Dateien (page_home.h, page_system.h, page_alarme.h,
-// page_aeroponik.h, page_klima.h) und wird hier per #include als fortlaufendes Raw-String-Literal
+// page_aeroponik.h, page_licht.h, page_klima.h) und wird hier per #include als fortlaufendes Raw-String-Literal
 // zusammengesetzt -- Laufzeitverhalten (eine einzige Seite, kein Nachladen) bleibt unveraendert.
 const char* htmlPage = R"rawliteral(
 <!DOCTYPE html>
@@ -226,6 +226,13 @@ const char* htmlPage = R"rawliteral(
             padding: 3px 9px; border-radius: 3px; cursor: pointer;
         }
         .lang-btn.active { background: #27ae60; color: #fff; }
+        #wifiIcon { cursor: default; background: #d4edda; border-color: #28a745; }
+        #wifiIcon.off { background: #f8d7da; border-color: #dc3545; }
+        html[data-theme="dark"] #wifiIcon { background: #1f3d2a; border-color: #28a745; }
+        html[data-theme="dark"] #wifiIcon.off { background: #4a1f24; border-color: #dc3545; }
+        #raumlichtBtn { filter: grayscale(1); opacity: 0.7; }
+        #raumlichtBtn.on { filter: none; opacity: 1; background: #ffe066; border-color: #f1c40f; box-shadow: 0 0 8px rgba(241,196,15,0.8); }
+        #raumlichtBtn:disabled { opacity: 0.35; cursor: not-allowed; }
         .theme-btn {
             font: inherit; font-size: 14px; line-height: 1; cursor: pointer;
             background: #f8f9fa; border: 1px solid #ddd; border-radius: 5px; padding: 4px 8px;
@@ -727,7 +734,12 @@ const char* htmlPage = R"rawliteral(
                 </div>
                 <div id="netzRow" style="font-size:1em;white-space:nowrap;padding:3px 10px;border-radius:12px;background:#d4edda;color:#155724;">⚡ <span id="netzText"><span class="de">Netz OK</span><span class="en">Mains OK</span></span></div>
                 <div style="font-size:1.1em;color:#555;white-space:nowrap;">🕐 <span id="datetime">--</span></div>
+                <!-- WLAN (seit 1.31.0): gruen = verbunden, rot = getrennt/Hotspot/Steuerung nicht erreichbar -->
+                <span class="theme-btn" id="wifiIcon" title="WLAN">📶</span>
                 <button class="theme-btn" id="themeBtn" onclick="toggleTheme()" title="Hell / Dunkel / Pink – Light / Dark / Pink">🌙</button>
+                <!-- Raumlicht (seit 1.31.0 statt Karte auf der Startseite): nur sichtbar, wenn im Reiter Licht
+                     ein Ausgang gewaehlt ist; gelb hinterlegt = an, ausgegraut = aus, halbtransparent = Node offline -->
+                <button class="theme-btn" id="raumlichtBtn" onclick="toggleRaumlicht()" style="display:none;" title="Raumlicht an/aus – Room light on/off">💡</button>
                 <div class="lang-toggle">
                     <button class="lang-btn" data-lang-btn="de" onclick="setLang('de')">DE</button>
                     <button class="lang-btn" data-lang-btn="en" onclick="setLang('en')">EN</button>
@@ -737,10 +749,11 @@ const char* htmlPage = R"rawliteral(
 
         <div class="tabs">
             <button class="tab active" onclick="showTab('startseite', this)">🏠 <span class="de">Startseite</span><span class="en">Home</span></button>
-            <button class="tab"        onclick="showTab('system',     this)">⚙️ <span class="de">System</span><span class="en">System</span></button>
-            <button class="tab"        onclick="showTab('alarme',     this)">🔔 <span class="de">Alarme</span><span class="en">Alarms</span></button>
-            <button class="tab"        onclick="showTab('aeroponik',  this)">🚿 <span class="de">Aeroponik</span><span class="en">Aeroponics</span></button>
+            <button class="tab"        onclick="showTab('licht',      this)">💡 <span class="de">Licht</span><span class="en">Light</span></button>
             <button class="tab"        onclick="showTab('klima',      this)">🌡️ <span class="de">Klima</span><span class="en">Climate</span></button>
+            <button class="tab"        onclick="showTab('aeroponik',  this)">🚿 <span class="de">Aeroponik</span><span class="en">Aeroponics</span></button>
+            <button class="tab"        onclick="showTab('alarme',     this)">🔔 <span class="de">Alarme</span><span class="en">Alarms</span></button>
+            <button class="tab"        onclick="showTab('system',     this)">⚙️ <span class="de">System</span><span class="en">System</span></button>
             <button class="tab"        onclick="showTab('charts',     this)">📈 <span class="de">Auswertung</span><span class="en">Analysis</span></button>
         </div>
 
@@ -749,18 +762,11 @@ const char* htmlPage = R"rawliteral(
 #include "page_system.h"
 #include "page_alarme.h"
 #include "page_aeroponik.h"
+#include "page_licht.h"
 #include "page_klima.h"
 #include "page_charts.h"
 R"rawliteral(
 
-        <!-- Geraetestatus (immer sichtbar, unabhaengig vom aktiven Tab) -->
-        <div id="deviceStatusBar" style="margin-top:20px;padding:10px 14px;background:#f8f9fa;border-radius:8px;font-size:0.82em;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;color:#555;">
-            <span id="wifiMode"><span class="de">Lade Verbindungsinfo...</span><span class="en">Loading connection info...</span></span>
-            <span id="badge_ms2"   class="device-badge" style="background:#6c757d;">Multisensor-R</span>
-            <span id="badge_licht" class="device-badge" style="background:#6c757d;"><span class="de">Licht</span><span class="en">Light</span><span id="badge_licht_suffix"></span></span>
-            <span id="badge_fan"   class="device-badge" style="background:#6c757d;"><span class="de">Lüfter</span><span class="en">Fan</span><span id="badge_fan_suffix"></span></span>
-            <span id="espnowBadges" style="display:contents;"></span>
-        </div>
     </div>
 )rawliteral"
 #include "page_script.h"

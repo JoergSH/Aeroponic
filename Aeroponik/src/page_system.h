@@ -4,6 +4,14 @@ R"rawliteral(
         <!-- ============================================================ -->
         <div id="systemTab" class="tab-content">
 
+            <!-- Geraetestatus (seit 1.31.0 nur hier oben, vorher unter jedem Reiter) -->
+            <div id="deviceStatusBar" style="margin-bottom:15px;padding:10px 14px;background:#f8f9fa;border-radius:8px;font-size:0.82em;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;color:#555;">
+                <span id="badge_ms2"   class="device-badge" style="background:#6c757d;">Multisensor-R</span>
+                <span id="badge_licht" class="device-badge" style="background:#6c757d;"><span class="de">Licht</span><span class="en">Light</span><span id="badge_licht_suffix"></span></span>
+                <span id="badge_fan"   class="device-badge" style="background:#6c757d;"><span class="de">Lüfter</span><span class="en">Fan</span><span id="badge_fan_suffix"></span></span>
+                <span id="espnowBadges" style="display:contents;"></span>
+            </div>
+
             <!-- Geraetename: Browser-Titel, Ueberschrift, Kennung in den Meldungen -->
             <h3 class="section-heading">🏷️ <span class="de">Gerätename</span><span class="en">Device name</span></h3>
             <div class="status-box-info">
@@ -221,6 +229,8 @@ R"rawliteral(
                     <div class="sensor-box" style="padding:6px;"><div class="sensor-value" style="font-size:1em;" id="flashSize">--</div><div class="sensor-unit">Flash</div></div>
                     <div class="sensor-box" style="padding:6px;"><div class="sensor-value" style="font-size:1em;" id="sketchSize">--</div><div class="sensor-unit">Sketch</div></div>
                     <div class="sensor-box" style="padding:6px;"><div class="sensor-value" style="font-size:1em;" id="fwVersion">--</div><div class="sensor-unit"><span class="de">FW-Version</span><span class="en">FW version</span></div></div>
+                    <div class="sensor-box" style="padding:6px;"><div class="sensor-value" style="font-size:1em;" id="wifiIp">--</div><div class="sensor-unit" id="wifiIpLabel">IP WLAN</div></div>
+                    <div class="sensor-box" style="padding:6px;display:none;" id="ethIpBox"><div class="sensor-value" style="font-size:1em;" id="ethIp">--</div><div class="sensor-unit">IP LAN</div></div>
                 </div>
                 <div style="margin-top:10px;font-size:0.85em;color:#555;">
                     <span class="de">Letzter Neustart:</span><span class="en">Last restart:</span> <strong id="lastResetReason">--</strong>

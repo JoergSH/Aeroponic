@@ -74,6 +74,8 @@ Die RS485-Geräte sind fest verdrahtet und werden zyklisch abgefragt — siehe [
 
 LAN (W5500 via SPI2) und WiFi laufen gleichzeitig. Das Webinterface auf Port 80 ist auf beiden Interfaces ohne Codeänderungen erreichbar.
 
+**Reiter (seit FW 1.31.0):** 🏠 Startseite (Zeltwerte, Licht, Klima-Karten; Raumlicht als 💡 im Kopf) · 💡 Licht (Licht-Ausgang, Zeitplan, Lampen-Kennlinie, Raumlicht) · 🌡️ Klima (Lüfter-Ausgang, CO2, VPD, Befeuchtung, Heizung, Entfeuchter, Lüfter) · 🚿 Aeroponik (oben Messwerte Vorrat/Pflanze/Druck/Füllstand, Behälter, Pumpe & Umwälzpumpe; darunter die Einstellungen) · 🔔 Alarme · ⚙️ System (u. a. Gehäuselüfter) · 📈 Auswertung. Alles Aeroponik-Spezifische liegt damit in einem Reiter. Im Kopf: 📶 WLAN (grün = verbunden, rot = getrennt, Hotspot oder Steuerung nicht erreichbar; Tooltip mit SSID, IP und dBm) und 💡 Raumlicht. Die Gerätestatus-Leiste (Multisensor, Licht, Lüfter, ESP-NOW-Nodes) steht nur noch oben im Reiter System, die IP-Adressen (WLAN, ggf. LAN) im Block „System“.
+
 Oben rechts im Webinterface lässt sich die Sprache (DE/EN) und seit FW 1.27.1 das Farbschema umschalten: **Hell → Dunkel → Pink** (seit 1.27.2, der Knopf zeigt jeweils das nächste: 🌙/🌸/☀️). Beides wird im jeweiligen Browser gespeichert; ohne gespeicherte Wahl folgt das Farbschema der Systemeinstellung des Geräts.
 
 ### ESP-NOW-Protokoll
@@ -235,7 +237,7 @@ Voraussetzung: Die Pumpe muss gegen geschlossene Ventile fördern dürfen (Anlag
 
 Die Umwälzpumpe (`UMWAELZPUMPE_GPIO`, Vorratsbehälter-Zirkulation) läuft in einem konfigurierbaren Lauf-/Pausenzyklus (`laufzeit_s` / `pausenzeit_min`), sobald irgendein Behälter überhaupt aktiviert ist — unabhängig davon, ob dieser Behälter gerade tatsächlich wässert oder nur zwischen zwei Zyklen pausiert. Ist kein Behälter aktiviert, bleibt sie aus.
 
-**Manuell an (seit 1.29.1):** Ein Tipp auf das Umwälzpumpen-Badge der Startseite schaltet sie sofort dauerhaft ein (z. B. zum Messen und pH-Nachstellen), unabhängig von Takt und Behälter-Haken. Ein zweiter Tipp oder spätestens 30 min später geht sie zurück in die Automatik (beginnt mit einer Pause). Daneben steht die Restzeit.
+**Manuell an (seit 1.29.1):** Ein Tipp auf das Umwälzpumpen-Badge (seit 1.31.0 oben im Reiter Aeroponik, vorher Startseite) schaltet sie sofort dauerhaft ein (z. B. zum Messen und pH-Nachstellen), unabhängig von Takt und Behälter-Haken. Ein zweiter Tipp oder spätestens 30 min später geht sie zurück in die Automatik (beginnt mit einer Pause). Daneben steht die Restzeit.
 
 ### Funktionen
 
@@ -280,7 +282,7 @@ Der analoge Drucksensor an `PRESSURE_PIN` (GPIO5) lässt sich auf der Aeroponik-
 
 #### Gehäuselüfter
 
-Einfacher An/Aus-Schalter (kein PWM) am Steuerungsgehäuse, geregelt über den Innentemperatur-DS18B20. Hysterese: an ab `temp_max`, aus ab/unter `temp_min` — dazwischen bleibt der zuletzt gesetzte Zustand erhalten, damit der Lüfter nicht dauernd taktet.
+Einfacher An/Aus-Schalter (kein PWM) am Steuerungsgehäuse, geregelt über den Innentemperatur-DS18B20. Hysterese: an ab `temp_max`, aus ab/unter `temp_min` — dazwischen bleibt der zuletzt gesetzte Zustand erhalten, damit der Lüfter nicht dauernd taktet. Einstellungen und Zustand stehen im Reiter System (seit 1.31.0 nicht mehr auf der Startseite).
 
 #### Netzspannungsüberwachung
 
@@ -565,7 +567,7 @@ Bis zu einer korrigierten Platine muss ein **Adapterkabel** gemacht werden. An d
 
 #### Lampen-Kennlinie (PPFD)
 
-Klima → **Lampen-Kennlinie (PPFD)** misst, wie linear eine Lampe am 0–10V-Lichtausgang (Analogmodul oder GP8403) auf die Steuerspannung reagiert. Der Master setzt den Ausgang nacheinander auf 0, 5, 10, … 100 % (21 Stufen), wartet je Stufe 10 s (ein Messtakt des AS7341, damit kein Wert von vor dem Umschalten mitzählt), fragt den Multisensor (`0x20`) dann alle 5 s statt alle 15 s ab und geht weiter, sobald 3 Werte in Folge innerhalb von 1 % (mindestens 0,5 µmol/m²/s) liegen — deren Mittel ist der Wert der Stufe. Wird eine Stufe in 90 s nicht stabil, gilt das Mittel der letzten Werte. Insgesamt ca. 8–10 min. Währenddessen ist der Zeitplan überstimmt, danach übernimmt er wieder.
+Licht → **Lampen-Kennlinie (PPFD)** misst, wie linear eine Lampe am 0–10V-Lichtausgang (Analogmodul oder GP8403) auf die Steuerspannung reagiert. Der Master setzt den Ausgang nacheinander auf 0, 5, 10, … 100 % (21 Stufen), wartet je Stufe 10 s (ein Messtakt des AS7341, damit kein Wert von vor dem Umschalten mitzählt), fragt den Multisensor (`0x20`) dann alle 5 s statt alle 15 s ab und geht weiter, sobald 3 Werte in Folge innerhalb von 1 % (mindestens 0,5 µmol/m²/s) liegen — deren Mittel ist der Wert der Stufe. Wird eine Stufe in 90 s nicht stabil, gilt das Mittel der letzten Werte. Insgesamt ca. 8–10 min. Währenddessen ist der Zeitplan überstimmt, danach übernimmt er wieder.
 
 Ergebnis: Tabelle und Diagramm mit PPFD je Stufe, relativ zu 100 % (der 0-%-Wert wird als Restlicht abgezogen) und der Abweichung von einer idealen Geraden. Die letzte vollständige Messung wird im NVS gespeichert (`lichtkal`) und beim Öffnen der Seite angezeigt.
 
@@ -683,11 +685,11 @@ Zwei einfache Schalt-Funktionen, die — wie [CO2-](#co2-steuerung) und [Luftbef
 
 #### Raumlicht (EEPROM, Magic 0x3F)
 
-Rein **manueller** Ein/Aus-Schalter, ohne Automatik, Hysterese oder Zeitplan. Der Ausgang wird im Klima-Tab gewählt; sobald einer gewählt ist, erscheint auf der Startseite ein Schalter. Der Ein/Aus-Zustand wird nicht separat gespeichert, sondern live aus der gemeldeten Relaismaske des Ziel-Nodes gelesen — UI und echter Relaiszustand können so nicht auseinanderlaufen. Endpunkte: `GET /api/raumlicht`, `POST /api/raumlicht/save`, `POST /api/raumlicht/toggle`.
+Rein **manueller** Ein/Aus-Schalter, ohne Automatik, Hysterese oder Zeitplan. Der Ausgang wird im Reiter Licht gewählt; sobald einer gewählt ist, erscheint oben rechts neben DE/EN ein 💡-Knopf (seit 1.31.0, vorher Karte auf der Startseite): gelb hinterlegt = an, grau = aus, blass = Node offline; ein Klick schaltet um. Der Ein/Aus-Zustand wird nicht separat gespeichert, sondern live aus der gemeldeten Relaismaske des Ziel-Nodes gelesen — UI und echter Relaiszustand können so nicht auseinanderlaufen. Endpunkte: `GET /api/raumlicht`, `POST /api/raumlicht/save`, `POST /api/raumlicht/toggle`.
 
 #### Licht-Ausgang „Steckdosen-Node“ (seit FW 1.30.0, EEPROM 176–178, Magic 0x7B)
 
-Für eine Steuerung ohne Lichtx4/0-10V-Lampe, z. B. eine zweite Master-Steuerung an einer Aufzuchtstation: Klima → Geräte → Licht-Ausgang „Steckdosen-Node (Relais)“, dazu Node und die Licht-Ausgänge R1–R4. Der normale [Beleuchtungs-Scheduler](#beleuchtungs-scheduler) schaltet dann diese Ausgänge wie die Lichtx4-Stufen (Kanal 1 = erster gewählter Ausgang); die Kanalzahl im Zeitplan wird automatisch auf die Zahl der gewählten Ausgänge gesetzt. Mit einem Ausgang geht das Licht zu Beginn des Sonnenaufgangs an und zu Beginn des Sonnenuntergangs aus. Nur die gewählten Bits werden geschaltet, die übrigen Ausgänge des Nodes bleiben frei; der Sollzustand wird alle 30 s nachgezogen (verlorener Befehl, Node war offline). Licht-/Dunkelphase (VPD, Heizung, Ventile), CSV-Spalte `LichtMaske` und Telegram-Meldung bei Node-Ausfall („…, Licht“) funktionieren wie mit dem Lichtx4. Wechselt der Ausgang, werden nicht mehr benutzte Licht-Ausgänge ausgeschaltet. API: `light_output` 5, `light_node`, `light_sel` (Bitmaske) in `GET /api/output` / `POST /api/output/save`.
+Für eine Steuerung ohne Lichtx4/0-10V-Lampe, z. B. eine zweite Master-Steuerung an einer Aufzuchtstation: Licht → Licht-Ausgang „Steckdosen-Node (Relais)“, dazu Node und die Licht-Ausgänge R1–R4. Der normale [Beleuchtungs-Scheduler](#beleuchtungs-scheduler) schaltet dann diese Ausgänge wie die Lichtx4-Stufen (Kanal 1 = erster gewählter Ausgang); die Kanalzahl im Zeitplan wird automatisch auf die Zahl der gewählten Ausgänge gesetzt. Mit einem Ausgang geht das Licht zu Beginn des Sonnenaufgangs an und zu Beginn des Sonnenuntergangs aus. Nur die gewählten Bits werden geschaltet, die übrigen Ausgänge des Nodes bleiben frei; der Sollzustand wird alle 30 s nachgezogen (verlorener Befehl, Node war offline). Licht-/Dunkelphase (VPD, Heizung, Ventile), CSV-Spalte `LichtMaske` und Telegram-Meldung bei Node-Ausfall („…, Licht“) funktionieren wie mit dem Lichtx4. Wechselt der Ausgang, werden nicht mehr benutzte Licht-Ausgänge ausgeschaltet. API: `light_output` 5, `light_node`, `light_sel` (Bitmaske) in `GET /api/output` / `POST /api/output/save`.
 
 Der frühere DWC-Timer ist mit FW 1.30.0 entfallen.
 
@@ -984,6 +986,8 @@ The RS485 devices are hard-wired and polled cyclically — see [RS485 Bus](#rs48
 
 LAN (W5500 via SPI2) and WiFi run simultaneously. The web interface on port 80 is reachable on both interfaces with no code changes.
 
+**Tabs (since FW 1.31.0):** 🏠 Home (tent readings, light, climate cards; room light as 💡 in the header) · 💡 Light (light output, schedule, lamp response curve, room light) · 🌡️ Climate (fan output, CO2, VPD, humidification, heater, dehumidifier, fans) · 🚿 Aeroponics (readings reservoir/plant/pressure/level, reservoirs, pump & circulation pump at the top; settings below) · 🔔 Alarms · ⚙️ System (incl. enclosure fan) · 📈 Analysis. Everything aeroponics-specific is thus in one tab. Header: 📶 WiFi (green = connected, red = disconnected, hotspot or controller unreachable; tooltip with SSID, IP and dBm) and 💡 room light. The device status bar (multisensor, light, fan, ESP-NOW nodes) is only at the top of the System tab, the IP addresses (WiFi, LAN if present) in the "System" block.
+
 Top right in the web interface you can switch the language (DE/EN) and, since FW 1.27.1, the colour scheme: **light → dark → pink** (pink since 1.27.2; the button shows the next one: 🌙/🌸/☀️). Both are stored in the respective browser; without a stored choice the colour scheme follows the device's system setting.
 
 ### ESP-NOW Protocol
@@ -1145,7 +1149,7 @@ Requirement: the pump must be allowed to run against closed valves (system under
 
 The circulation pump (`UMWAELZPUMPE_GPIO`, reservoir recirculation) runs a configurable run/pause cycle (`laufzeit_s` / `pausenzeit_min`) whenever any reservoir is enabled at all — regardless of whether that reservoir is currently watering or just pausing between cycles. If no reservoir is enabled, it stays off.
 
-**Manual on (since 1.29.1):** tapping the circulation-pump badge on the home page switches it on continuously right away (e.g. for measuring and adjusting pH), regardless of the cycle and reservoir checkboxes. A second tap, or at the latest 30 min later, returns it to automatic (starting with a pause). The remaining time is shown next to it.
+**Manual on (since 1.29.1):** tapping the circulation-pump badge (since 1.31.0 at the top of the Aeroponics tab, before on the home page) switches it on continuously right away (e.g. for measuring and adjusting pH), regardless of the cycle and reservoir checkboxes. A second tap, or at the latest 30 min later, returns it to automatic (starting with a pause). The remaining time is shown next to it.
 
 ### Features
 
@@ -1190,7 +1194,7 @@ The analog pressure sensor on `PRESSURE_PIN` (GPIO5) can be switched on/off on t
 
 #### Enclosure Fan
 
-A simple on/off switch (no PWM) on the controller enclosure, controlled via the internal DS18B20. Hysteresis: on at/above `temp_max`, off at/below `temp_min` — in between, the last state is held so the fan doesn't chatter.
+A simple on/off switch (no PWM) on the controller enclosure, controlled via the internal DS18B20. Hysteresis: on at/above `temp_max`, off at/below `temp_min` — in between, the last state is held so the fan doesn't chatter. Settings and state are in the System tab (since 1.31.0 no longer on the home page).
 
 #### Mains Power Monitoring
 
@@ -1475,7 +1479,7 @@ Until the PCB is corrected, an **adapter cable** has to be made. Nothing changes
 
 #### Lamp Response Curve (PPFD)
 
-Climate → **Lamp Response Curve (PPFD)** measures how linearly a lamp on the 0–10V light output (analog module or GP8403) responds to the control voltage. The master sets the output to 0, 5, 10, … 100 % in turn (21 steps), waits 10 s per step (one AS7341 measurement cycle, so no reading from before the switch counts), then polls the multisensor (`0x20`) every 5 s instead of every 15 s and moves on as soon as 3 consecutive readings lie within 1 % (at least 0.5 µmol/m²/s) — their mean is the step's value. If a step does not become stable within 90 s, the mean of the last readings is used. About 8–10 min in total. The schedule is overridden meanwhile and takes over again afterwards.
+Light → **Lamp Response Curve (PPFD)** measures how linearly a lamp on the 0–10V light output (analog module or GP8403) responds to the control voltage. The master sets the output to 0, 5, 10, … 100 % in turn (21 steps), waits 10 s per step (one AS7341 measurement cycle, so no reading from before the switch counts), then polls the multisensor (`0x20`) every 5 s instead of every 15 s and moves on as soon as 3 consecutive readings lie within 1 % (at least 0.5 µmol/m²/s) — their mean is the step's value. If a step does not become stable within 90 s, the mean of the last readings is used. About 8–10 min in total. The schedule is overridden meanwhile and takes over again afterwards.
 
 Result: table and chart with PPFD per step, relative to 100 % (the 0 % value is subtracted as residual light) and the deviation from an ideal straight line. The last complete measurement is stored in NVS (`lichtkal`) and shown when the page is opened.
 
@@ -1593,11 +1597,11 @@ Two simple switching features that — like [CO2](#co2-control) and [humidity co
 
 #### Room Light (EEPROM, Magic 0x3F)
 
-A purely **manual** on/off switch, with no automation, hysteresis, or schedule. The output is selected in the climate tab; once one is selected, a switch appears on the home page. The on/off state isn't stored separately but read live from the target node's reported relay mask — so the UI and the actual relay state can't drift apart. Endpoints: `GET /api/raumlicht`, `POST /api/raumlicht/save`, `POST /api/raumlicht/toggle`.
+A purely **manual** on/off switch, with no automation, hysteresis, or schedule. The output is selected in the Light tab; once one is selected, a 💡 button appears at the top right next to DE/EN (since 1.31.0, before a card on the home page): yellow = on, grey = off, faded = node offline; a click toggles it. The on/off state isn't stored separately but read live from the target node's reported relay mask — so the UI and the actual relay state can't drift apart. Endpoints: `GET /api/raumlicht`, `POST /api/raumlicht/save`, `POST /api/raumlicht/toggle`.
 
 #### Light Output "Socket Node" (since FW 1.30.0, EEPROM 176–178, magic 0x7B)
 
-For a controller without Lichtx4/0-10V lamp, e.g. a second master controller at a propagation station: Climate → Devices → light output "Socket node (relay)", plus the node and the light outputs R1–R4. The regular [lighting scheduler](#lighting-scheduler) then switches these outputs like the Lichtx4 stages (channel 1 = first selected output); the schedule's channel count is set automatically to the number of selected outputs. With one output the light switches on at the start of sunrise and off at the start of sunset. Only the selected bits are switched, the node's other outputs stay free; the target state is re-applied every 30 s (lost command, node was offline). Light/dark phase (VPD, heater, valves), CSV column `LichtMaske` and the Telegram alert on node loss ("…, Licht") work as with the Lichtx4. When the output changes, light outputs no longer in use are switched off. API: `light_output` 5, `light_node`, `light_sel` (bit mask) in `GET /api/output` / `POST /api/output/save`.
+For a controller without Lichtx4/0-10V lamp, e.g. a second master controller at a propagation station: Light → light output "Socket node (relay)", plus the node and the light outputs R1–R4. The regular [lighting scheduler](#lighting-scheduler) then switches these outputs like the Lichtx4 stages (channel 1 = first selected output); the schedule's channel count is set automatically to the number of selected outputs. With one output the light switches on at the start of sunrise and off at the start of sunset. Only the selected bits are switched, the node's other outputs stay free; the target state is re-applied every 30 s (lost command, node was offline). Light/dark phase (VPD, heater, valves), CSV column `LichtMaske` and the Telegram alert on node loss ("…, Licht") work as with the Lichtx4. When the output changes, light outputs no longer in use are switched off. API: `light_output` 5, `light_node`, `light_sel` (bit mask) in `GET /api/output` / `POST /api/output/save`.
 
 The former DWC timer was removed in FW 1.30.0.
 
