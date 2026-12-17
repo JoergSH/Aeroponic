@@ -3,6 +3,7 @@
 #include <EEPROM.h>
 
 OutputConfig outputConfig;
+LichtSteckdoseConfig lichtSteckdoseConfig;
 
 void loadOutputConfig() {
     if (EEPROM.read(EEPROM_OUTPUT_MAGIC_ADDR) == EEPROM_OUTPUT_MAGIC_BYTE) {
@@ -13,6 +14,20 @@ void loadOutputConfig() {
         outputConfig.light_output = LIGHT_OUTPUT_LICHTX4;
         saveOutputConfig();
     }
+    if (EEPROM.read(EEPROM_LICHTSD_MAGIC_ADDR) == EEPROM_LICHTSD_MAGIC_BYTE) {
+        EEPROM.get(EEPROM_LICHTSD_BASE, lichtSteckdoseConfig);
+        lichtSteckdoseConfig.relay_sel &= 0x0F;
+    } else {
+        lichtSteckdoseConfig.node_id   = 0;
+        lichtSteckdoseConfig.relay_sel = 0x01;
+        saveLichtSteckdoseConfig();
+    }
+}
+
+void saveLichtSteckdoseConfig() {
+    EEPROM.put(EEPROM_LICHTSD_BASE, lichtSteckdoseConfig);
+    EEPROM.write(EEPROM_LICHTSD_MAGIC_ADDR, EEPROM_LICHTSD_MAGIC_BYTE);
+    EEPROM.commit();
 }
 
 void saveOutputConfig() {

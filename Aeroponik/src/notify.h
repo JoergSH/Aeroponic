@@ -77,6 +77,9 @@ void sendEmailSmtp(const String& message);
 // trotzdem raus. Die Nachricht wird nur eingereiht und von einem eigenen Task verschickt, sobald
 // WLAN verbunden ist (blockiert loop() nie, geht bei einem WLAN-Ausfall nicht verloren).
 void sendNotification(const String& message);
+// Geraetename (System-Tab, seit 1.30.0): wenn gesetzt, steht er in eckigen Klammern vor jeder
+// Meldung -- damit sich mehrere Steuerungen im selben Telegram-Chat auseinanderhalten lassen.
+void notifySetDeviceName(const String& name);
 // Testnachricht nur ueber einen Kanal (Test-Buttons im Webinterface), ebenfalls ueber den Task
 void notifyTestWhatsApp(const String& message);
 void notifyTestTelegram(const String& message);

@@ -58,7 +58,7 @@ static void handleStatus() {
     if (WiFi.status() == WL_CONNECTED)
         // getTxPower() liefert 0,25-dBm-Schritte; Stufe wird in main.cpp dynamisch gewaehlt
         doc["wifi"] = String(WiFi.SSID()) + " · " + WiFi.localIP().toString() + " · Empfang " +
-                      WiFi.RSSI() + " dBm · Sendeleistung " + String(WiFi.getTxPower() / 4.0f, 1) + " dBm";
+                      WiFi.RSSI() + " dBm · Sendeleistung " + String((int)WiFi.getTxPower() / 4.0f, 1) + " dBm";
     else
         doc["wifi"] = String("nicht verbunden · Hotspot ") + AP_SSID + " (" + WiFi.softAPIP().toString() + ")";
     sendJson(doc);

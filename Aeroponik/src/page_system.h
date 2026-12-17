@@ -4,6 +4,21 @@ R"rawliteral(
         <!-- ============================================================ -->
         <div id="systemTab" class="tab-content">
 
+            <!-- Geraetename: Browser-Titel, Ueberschrift, Kennung in den Meldungen -->
+            <h3 class="section-heading">🏷️ <span class="de">Gerätename</span><span class="en">Device name</span></h3>
+            <div class="status-box-info">
+                <div style="font-size:0.82em;color:#888;margin-bottom:8px;">
+                    <span class="de">Erscheint als Titel im Browser-Tab, in der Überschrift und in eckigen Klammern vor jeder Telegram-/WhatsApp-/E-Mail-Meldung — praktisch bei mehreren Steuerungen. Leer = Standard („Grow Center“, ohne Kennung in den Meldungen).</span>
+                    <span class="en">Shown as the browser tab title, in the header and in square brackets in front of every Telegram/WhatsApp/e-mail message — handy with several controllers. Empty = default ("Grow Center", no tag in messages).</span>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                    <input type="text" id="devNameInput" maxlength="32" placeholder="Grow Center" style="flex:1;min-width:180px;max-width:340px;padding:7px;border:1px solid #ddd;border-radius:4px;">
+                    <button onclick="saveDeviceName()" style="background:#27ae60;color:white;border:none;padding:9px 22px;border-radius:5px;cursor:pointer;font-size:0.95em;">
+                        <span class="de">Speichern</span><span class="en">Save</span></button>
+                    <span id="devNameStatus" style="font-size:0.85em;color:#888;"></span>
+                </div>
+            </div>
+
             <!-- System-Neustart -->
             <h3 class="section-heading">🔁 <span class="de">Neustart</span><span class="en">Restart</span></h3>
             <div class="status-box-info" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">

@@ -177,15 +177,6 @@ R"rawliteral(
                     </div>
                 </div>
 
-                <!-- DWC-Beleuchtungstimer (separates System, eigener Steckdosen-Ausgang) -->
-                <div class="status-box-info" id="dwcStatusCard" style="display:none;">
-                    <div style="display:flex;justify-content:space-between;align-items:center;">
-                        <strong>💡 DWC-<span class="de">Beleuchtung</span><span class="en">Lighting</span></strong>
-                        <span id="dwcOutputBadge" style="background:#6c757d;color:white;padding:2px 10px;border-radius:10px;font-size:0.85em;">--</span>
-                    </div>
-                    <div style="font-size:0.85em;color:#6c757d;margin-top:8px;" id="dwcTimerInfo">--</div>
-                </div>
-
                 <!-- Raumlicht: manueller Schalter, nur sichtbar sobald im Klima-Tab ein Ausgang
                      ausgewaehlt wurde (siehe updateRaumlichtStatus()). -->
                 <div class="status-box-info" id="raumlichtStatusCard" style="display:none;">

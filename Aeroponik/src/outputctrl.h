@@ -19,7 +19,11 @@
 // abgeschaltet, bevor die Hauptlampe herunterdimmt. Siehe schedComputeKombi() in scheduler.cpp.
 #define LIGHT_OUTPUT_KOMBI_ANALOG 3   // RS485-Analogmodul Kanal 2 + Lichtx4
 #define LIGHT_OUTPUT_KOMBI_GP8403 4   // GP8403 Kanal 1 + Lichtx4
-#define LIGHT_OUTPUT_MAX          4
+// Steckdosen-Node (seit 1.30.0, z. B. zweite Steuerung fuer eine Aufzuchtstation): die gewaehlten
+// Ausgaenge des ESP-NOW-Steckdosen-Nodes sind die Lichtkanaele -- gestuft wie beim Lichtx4, Kanal 1
+// = erster gewaehlter Ausgang usw. Die Kanalzahl im Zeitplan = Anzahl gewaehlter Ausgaenge.
+#define LIGHT_OUTPUT_STECKDOSE    5
+#define LIGHT_OUTPUT_MAX          5
 
 struct OutputConfig {
     uint8_t fan_output;    // FAN_OUTPUT_*
@@ -28,9 +32,17 @@ struct OutputConfig {
 
 extern OutputConfig outputConfig;
 
+struct LichtSteckdoseConfig {
+    uint8_t node_id;     // ESP-NOW-Steckdosen-Node (0 = keiner)
+    uint8_t relay_sel;   // Bit 0-3 = R1-R4 sind Lichtausgaenge
+};
+extern LichtSteckdoseConfig lichtSteckdoseConfig;
+
 // Was der gewaehlte Lichtausgang umfasst
-static inline bool lichtIstKombi()     { return outputConfig.light_output >= LIGHT_OUTPUT_KOMBI_ANALOG; }
-static inline bool lichtHatAnalog()    { return outputConfig.light_output != LIGHT_OUTPUT_LICHTX4; }
+static inline bool lichtIstKombi()     { return outputConfig.light_output == LIGHT_OUTPUT_KOMBI_ANALOG ||
+                                                outputConfig.light_output == LIGHT_OUTPUT_KOMBI_GP8403; }
+static inline bool lichtIstSteckdose() { return outputConfig.light_output == LIGHT_OUTPUT_STECKDOSE; }
+static inline bool lichtHatAnalog()    { return outputConfig.light_output != LIGHT_OUTPUT_LICHTX4 && !lichtIstSteckdose(); }
 static inline bool lichtHatLichtx4()   { return outputConfig.light_output == LIGHT_OUTPUT_LICHTX4 || lichtIstKombi(); }
 static inline bool lichtAnalogGp8403() { return outputConfig.light_output == LIGHT_OUTPUT_GP8403 ||
                                                 outputConfig.light_output == LIGHT_OUTPUT_KOMBI_GP8403; }
@@ -39,5 +51,6 @@ static inline bool lichtAnalogModul()  { return outputConfig.light_output == LIG
 
 void loadOutputConfig();
 void saveOutputConfig();
+void saveLichtSteckdoseConfig();
 
 #endif

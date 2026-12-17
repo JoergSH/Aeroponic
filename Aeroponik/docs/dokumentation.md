@@ -30,7 +30,7 @@ Systemdokumentation — Master (ESP32-S3) mit RS485-Geräten und drahtlosen Sens
 - [Luftbefeuchtung-Steuerung](#luftbefeuchtung-steuerung)
 - [Zeltheizung](#zeltheizung)
 - [VPD-Regelung](#vpd-regelung)
-- [Raumlicht & DWC-Timer](#raumlicht--dwc-timer)
+- [Raumlicht & Licht über Steckdosen-Node](#raumlicht--licht-über-steckdosen-node)
 - [Durchflussmesser & Düsen-Überwachung](#durchflussmesser--düsen-überwachung)
 - [Raumklima & VPD](#raumklima--vpd)
 - [Daten-Log & Download](#daten-log--download)
@@ -288,7 +288,7 @@ Einfacher An/Aus-Schalter (kein PWM) am Steuerungsgehäuse, geregelt über den I
 
 #### Benachrichtigungen
 
-Drei unabhängig voneinander aktivierbare Kanäle — CallMeBot ist erfahrungsgemäß öfter mal instabil, Telegram und/oder E-Mail laufen deshalb parallel weiter, falls ein Kanal gerade ausfällt. Ein globaler Schalter (`global_enabled`) übersteuert alle Kanäle und Alarme; jeder Alarm ist zusätzlich einzeln aktivierbar:
+Drei unabhängig voneinander aktivierbare Kanäle — CallMeBot ist erfahrungsgemäß öfter mal instabil, Telegram und/oder E-Mail laufen deshalb parallel weiter, falls ein Kanal gerade ausfällt. **Gerätename** (System-Tab, seit FW 1.30.0, NVS `devname`): erscheint als Browser-Titel und Überschrift und in eckigen Klammern vor jeder Meldung, damit sich mehrere Steuerungen im selben Chat unterscheiden lassen (`GET /api/devname`, `POST /api/devname/save`). Ein globaler Schalter (`global_enabled`) übersteuert alle Kanäle und Alarme; jeder Alarm ist zusätzlich einzeln aktivierbar:
 
 | Kanal | Einrichtung |
 |---|---|
@@ -677,7 +677,7 @@ Beim Wechsel Licht an/aus wandert der Bereich gleitend (max. 0,45 kPa in 30 min)
 
 SD-Log: `VPD_Blatt_kPa`, `VPD_Soll_min`, `VPD_Soll_max`; die [Auswertung](#auswertung-tab--auswertung-seit-fw-1200) zeigt den Sollbereich als grünes Band und den Blatt-VPD als eigene Kurve.
 
-### Raumlicht & DWC-Timer
+### Raumlicht & Licht über Steckdosen-Node
 
 Zwei einfache Schalt-Funktionen, die — wie [CO2-](#co2-steuerung) und [Luftbefeuchtung-Steuerung](#luftbefeuchtung-steuerung) — genau einen Ausgang (`target_relay_bit`, 0–3) eines **ESP-NOW-Steckdosen-Nodes** (`target_node_id`) schalten; die übrigen Relais-Bits des Nodes bleiben unangetastet.
 
@@ -685,9 +685,11 @@ Zwei einfache Schalt-Funktionen, die — wie [CO2-](#co2-steuerung) und [Luftbef
 
 Rein **manueller** Ein/Aus-Schalter, ohne Automatik, Hysterese oder Zeitplan. Der Ausgang wird im Klima-Tab gewählt; sobald einer gewählt ist, erscheint auf der Startseite ein Schalter. Der Ein/Aus-Zustand wird nicht separat gespeichert, sondern live aus der gemeldeten Relaismaske des Ziel-Nodes gelesen — UI und echter Relaiszustand können so nicht auseinanderlaufen. Endpunkte: `GET /api/raumlicht`, `POST /api/raumlicht/save`, `POST /api/raumlicht/toggle`.
 
-#### DWC-Timer (EEPROM, Magic 0x3A)
+#### Licht-Ausgang „Steckdosen-Node“ (seit FW 1.30.0, EEPROM 176–178, Magic 0x7B)
 
-Einfacher Ein/Aus-Beleuchtungstimer für ein separates DWC-System, wie eine haushaltsübliche Zeitschaltuhr (kein Sonnenauf-/-untergang wie beim [Beleuchtungs-Scheduler](#beleuchtungs-scheduler)): `enabled` · `target_node_id` · `target_relay_bit` · `on_min` / `off_min` (Minuten seit Mitternacht; `off_min < on_min` = über Mitternacht).
+Für eine Steuerung ohne Lichtx4/0-10V-Lampe, z. B. eine zweite Master-Steuerung an einer Aufzuchtstation: Klima → Geräte → Licht-Ausgang „Steckdosen-Node (Relais)“, dazu Node und die Licht-Ausgänge R1–R4. Der normale [Beleuchtungs-Scheduler](#beleuchtungs-scheduler) schaltet dann diese Ausgänge wie die Lichtx4-Stufen (Kanal 1 = erster gewählter Ausgang); die Kanalzahl im Zeitplan wird automatisch auf die Zahl der gewählten Ausgänge gesetzt. Mit einem Ausgang geht das Licht zu Beginn des Sonnenaufgangs an und zu Beginn des Sonnenuntergangs aus. Nur die gewählten Bits werden geschaltet, die übrigen Ausgänge des Nodes bleiben frei; der Sollzustand wird alle 30 s nachgezogen (verlorener Befehl, Node war offline). Licht-/Dunkelphase (VPD, Heizung, Ventile), CSV-Spalte `LichtMaske` und Telegram-Meldung bei Node-Ausfall („…, Licht“) funktionieren wie mit dem Lichtx4. Wechselt der Ausgang, werden nicht mehr benutzte Licht-Ausgänge ausgeschaltet. API: `light_output` 5, `light_node`, `light_sel` (Bitmaske) in `GET /api/output` / `POST /api/output/save`.
+
+Der frühere DWC-Timer ist mit FW 1.30.0 entfallen.
 
 ### Durchflussmesser & Düsen-Überwachung
 
@@ -938,7 +940,7 @@ System documentation — master (ESP32-S3) with RS485 devices and wireless senso
 - [Humidity Control](#humidity-control)
 - [Tent Heater](#tent-heater)
 - [VPD Control](#vpd-control)
-- [Room Light & DWC Timer](#room-light--dwc-timer)
+- [Room Light & Light via Socket Node](#room-light--light-via-socket-node)
 - [Flow Sensor & Nozzle Monitoring](#flow-sensor--nozzle-monitoring)
 - [Room Climate & VPD](#room-climate--vpd)
 - [Data Log & Download](#data-log--download)
@@ -1196,7 +1198,7 @@ A simple on/off switch (no PWM) on the controller enclosure, controlled via the 
 
 #### Notifications
 
-Three independently enabled channels — CallMeBot tends to be unreliable at times, so Telegram and/or email keep working in parallel if one channel is down. A global switch (`global_enabled`) overrides all channels and alerts; each alert can also be enabled separately:
+Three independently enabled channels — CallMeBot tends to be unreliable at times, so Telegram and/or email keep working in parallel if one channel is down. **Device name** (System tab, since FW 1.30.0, NVS `devname`): shown as browser title and header and in square brackets in front of every message, so several controllers can be told apart in the same chat (`GET /api/devname`, `POST /api/devname/save`). A global switch (`global_enabled`) overrides all channels and alerts; each alert can also be enabled separately:
 
 | Channel | Setup |
 |---|---|
@@ -1585,7 +1587,7 @@ When the lights switch on/off, the range moves gradually (max. 0.45 kPa in 30 mi
 
 SD log: `VPD_Blatt_kPa`, `VPD_Soll_min`, `VPD_Soll_max`; the [analysis](#analysis-tab--analysis-since-fw-1200) shows the target range as a green band and the leaf VPD as its own curve.
 
-### Room Light & DWC Timer
+### Room Light & Light via Socket Node
 
 Two simple switching features that — like [CO2](#co2-control) and [humidity control](#humidity-control) — switch exactly one output (`target_relay_bit`, 0–3) of an **ESP-NOW socket node** (`target_node_id`); the node's other relay bits are left untouched.
 
@@ -1593,9 +1595,11 @@ Two simple switching features that — like [CO2](#co2-control) and [humidity co
 
 A purely **manual** on/off switch, with no automation, hysteresis, or schedule. The output is selected in the climate tab; once one is selected, a switch appears on the home page. The on/off state isn't stored separately but read live from the target node's reported relay mask — so the UI and the actual relay state can't drift apart. Endpoints: `GET /api/raumlicht`, `POST /api/raumlicht/save`, `POST /api/raumlicht/toggle`.
 
-#### DWC Timer (EEPROM, Magic 0x3A)
+#### Light Output "Socket Node" (since FW 1.30.0, EEPROM 176–178, magic 0x7B)
 
-A simple on/off lighting timer for a separate DWC system, like an ordinary household timer switch (no sunrise/sunset like the [lighting scheduler](#lighting-scheduler)): `enabled` · `target_node_id` · `target_relay_bit` · `on_min` / `off_min` (minutes since midnight; `off_min < on_min` = across midnight).
+For a controller without Lichtx4/0-10V lamp, e.g. a second master controller at a propagation station: Climate → Devices → light output "Socket node (relay)", plus the node and the light outputs R1–R4. The regular [lighting scheduler](#lighting-scheduler) then switches these outputs like the Lichtx4 stages (channel 1 = first selected output); the schedule's channel count is set automatically to the number of selected outputs. With one output the light switches on at the start of sunrise and off at the start of sunset. Only the selected bits are switched, the node's other outputs stay free; the target state is re-applied every 30 s (lost command, node was offline). Light/dark phase (VPD, heater, valves), CSV column `LichtMaske` and the Telegram alert on node loss ("…, Licht") work as with the Lichtx4. When the output changes, light outputs no longer in use are switched off. API: `light_output` 5, `light_node`, `light_sel` (bit mask) in `GET /api/output` / `POST /api/output/save`.
+
+The former DWC timer was removed in FW 1.30.0.
 
 ### Flow Sensor & Nozzle Monitoring
 

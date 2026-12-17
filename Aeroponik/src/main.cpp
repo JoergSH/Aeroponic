@@ -38,7 +38,6 @@
 #include "heizctrl.h"
 #include "entfctrl.h"
 #include "vpdctrl.h"
-#include "dwcctrl.h"
 #include "raumlichtctrl.h"
 #include "ds18b20cfg.h"
 #include "gehaeusefan.h"
@@ -105,7 +104,7 @@ float   volumenLiter      = 0.0;
 RTC_DS3231 rtc;
 bool rtcOK = false;
 
-// rtc.now() mit Plausibilitaetspruefung fuer alles, was SCHALTET (Licht, DWC, Licht-/Dunkelphase).
+// rtc.now() mit Plausibilitaetspruefung fuer alles, was SCHALTET (Licht, Licht-/Dunkelphase).
 // Bei einem gestoerten I2C-Lesevorgang liefert RTClib Muell (0xFF-Bytes -> z. B. 165:165 Uhr),
 // den schedRel() per % 1440 auf eine beliebige Uhrzeit abbildet -- oft "Nacht", das Licht ging
 // dann fuer einen Scheduler-Takt (30 s) aus. Daher zweimal lesen und nur bei gueltigen, sich
@@ -413,6 +412,61 @@ static int findNodeIndex(uint8_t node_id) {
     return -1;
 }
 
+// ========== Lichtausgang Steckdosen-Node (outputctrl.h, seit 1.30.0) ==========
+// Kanal 1..n des gestuften Zeitplans = 1. bis n. gewaehlter Ausgang des Nodes. Es werden nur
+// diese Bits geschaltet, die uebrigen Ausgaenge des Nodes (Heizung, Raumlicht ...) bleiben.
+
+static uint8_t lichtSdStufen = 0;   // zuletzt gewuenschte Kanal-Maske (Log, Status)
+
+static uint8_t lichtSdKanaele() {
+    uint8_t n = __builtin_popcount(lichtSteckdoseConfig.relay_sel & 0x0F);
+    return n ? n : 1;
+}
+
+static uint8_t lichtSdZuRelais(uint8_t stufen) {
+    uint8_t out = 0, k = 0;
+    for (uint8_t b = 0; b < 4; b++) {
+        if (!(lichtSteckdoseConfig.relay_sel & (1 << b))) continue;
+        if (stufen & (1 << k)) out |= 1 << b;
+        k++;
+    }
+    return out;
+}
+
+// -1 = Node offline/unbekannt, sonst die tatsaechlich geschalteten Kanaele als Stufen-Maske
+static int lichtSdIstStufen() {
+    int idx = findNodeIndex(lichtSteckdoseConfig.node_id);
+    if (lichtSteckdoseConfig.node_id == 0 || idx < 0 || !espnow_nodes[idx].online) return -1;
+    uint8_t m = nodeData[idx].relay_mask, out = 0, k = 0;
+    for (uint8_t b = 0; b < 4; b++) {
+        if (!(lichtSteckdoseConfig.relay_sel & (1 << b))) continue;
+        if (m & (1 << b)) out |= 1 << k;
+        k++;
+    }
+    return out;
+}
+
+// Setzt die Bits sel des Nodes auf bits, laesst die anderen stehen; true = stimmt bzw. gesendet
+static bool lichtSdSchalte(uint8_t node, uint8_t sel, uint8_t bits) {
+    int idx = findNodeIndex(node);
+    if (node == 0 || idx < 0 || !espnow_nodes[idx].online) return false;
+    uint8_t mask = nodeData[idx].relay_mask;
+    uint8_t want = (mask & ~sel) | (bits & sel);
+    if (want == mask) return true;
+    return espnow_send_relay_mask(node, want);
+}
+
+// Gestufte Kanal-Maske an den gewaehlten Relais-Lichtausgang (Lichtx4 oder Steckdosen-Node)
+static void lichtRelaisSchreibe(uint8_t stufen) {
+    if (lichtIstSteckdose()) {
+        lichtSdStufen = stufen;
+        lichtSdSchalte(lichtSteckdoseConfig.node_id, lichtSteckdoseConfig.relay_sel, lichtSdZuRelais(stufen));
+    } else {
+        rs485_set_licht_mask(stufen);
+    }
+}
+
+
 // Zuletzt von der Steckdose selbst gemeldeter Zustand eines Relais (0/1), -1 = Steckdose
 // offline oder hat noch keinen Status geschickt -- im Gegensatz zum Wunschzustand der Regelung.
 static int8_t steckdoseRelais(uint8_t node_id, uint8_t bit) {
@@ -519,8 +573,14 @@ void handleApiRs485() {
 
     const Rs485LichtData& l = rs485_get_licht();
     JsonObject licht = doc["licht"].to<JsonObject>();
-    licht["online"] = l.online;
-    if (l.online) licht["mask"] = l.mask;
+    if (lichtIstSteckdose()) {
+        int ist = lichtSdIstStufen();
+        licht["online"] = ist >= 0;
+        if (ist >= 0) licht["mask"] = ist;
+    } else {
+        licht["online"] = l.online;
+        if (l.online) licht["mask"] = l.mask;
+    }
 
     String response;
     serializeJson(doc, response);
@@ -853,6 +913,8 @@ void handleApiData() {
   JsonDocument doc;
   doc["tempVorrat"]        = (tempVorrat  > -100) ? tempVorrat  : 0.0;
   doc["tempPflanze"]       = (tempPflanze > -100) ? tempPflanze : 0.0;
+  doc["tempVorratOk"]      = tempVorrat  > -100;   // false: Webseite zeigt "--" statt 0.0
+  doc["tempPflanzeOk"]     = tempPflanze > -100;
   doc["aht21Ok"]           = aht21Ok;
   if (aht21Ok) {
     doc["aht21Temp"] = serialized(String(aht21Temp, 1));
@@ -1097,6 +1159,7 @@ void handleApiSchedulerSave() {
     if (doc["dusk_start"].is<int>())  schedConfig.dusk_start  = constrain((int)doc["dusk_start"], 0, 1439);
     if (doc["dusk_end"].is<int>())    schedConfig.dusk_end    = constrain((int)doc["dusk_end"],   0, 1439);  // 0 = 00:00, Fenster duerfen ueber Mitternacht gehen (siehe schedRel())
     if (doc["num_ssr"].is<int>())     schedConfig.num_ssr     = constrain((int)doc["num_ssr"],    1, 4);
+    if (lichtIstSteckdose())          schedConfig.num_ssr     = lichtSdKanaele();
     saveScheduleConfig();
     if (doc["kombi_max"].is<int>() || doc["kombi_mask"].is<int>()) {
         if (doc["kombi_max"].is<int>())  kombiConfig.max_pct = constrain((int)doc["kombi_max"], 1, 100);
@@ -1624,12 +1687,13 @@ void loopScheduler() {
         }
         if (!lichtStufenlos) {
             uint8_t mask = schedComputeRelayMask(now_min);
-            if (mask != last_mask || sched_force_write) {
+            if (mask != last_mask || sched_force_write || lichtIstSteckdose()) {
                 sched_force_write = false;
-                rs485_set_licht_mask(mask);
-                last_mask = mask;
-                dbgPrintf("[Sched] Licht-Maske=0x%02X (%d SSRs an)\n",
+                lichtRelaisSchreibe(mask);
+                if (mask != last_mask)
+                    dbgPrintf("[Sched] Licht-Maske=0x%02X (%d Kanaele an)\n",
                               mask, __builtin_popcount(mask));
+                last_mask = mask;
             }
             return;
         }
@@ -1649,12 +1713,13 @@ void loopScheduler() {
             uint8_t active = (uint8_t)ceilf(pct / 100.0f * n);
             if (active > n) active = n;
             uint8_t mask = (active == 0) ? 0x00 : (uint8_t)((1 << active) - 1);
-            if (mask != last_mask || sched_force_write) {
+            if (mask != last_mask || sched_force_write || lichtIstSteckdose()) {
                 sched_force_write = false;
-                rs485_set_licht_mask(mask);
-                last_mask = mask;
-                dbgPrintf("[Sched] Licht-Maske (manuell)=0x%02X (%d SSRs an)\n",
+                lichtRelaisSchreibe(mask);
+                if (mask != last_mask)
+                    dbgPrintf("[Sched] Licht-Maske (manuell)=0x%02X (%d Kanaele an)\n",
                               mask, __builtin_popcount(mask));
+                last_mask = mask;
             }
             return;
         }
@@ -2343,72 +2408,6 @@ void handleApiHeizSave() {
     server.send(200, "application/json", "{\"success\":true}");
 }
 
-// ========== DWC-Beleuchtungstimer ==========
-// Einfacher Ein/Aus-Timer (kein Dawn/Dusk-Ramp wie beim Haupt-Scheduler) fuer ein separates
-// DWC-System, geschaltet ueber einen Ausgang eines ESP-NOW-Steckdosen-Nodes.
-
-static bool dwcOutputOn      = false;
-static bool dwc_force_check  = false;  // ueberspringt den Throttle einmalig nach einem Save
-
-void loopDwcCtrl() {
-    if (!dwcConfig.enabled) return;
-    static uint32_t last_check = 0;
-    if (!dwc_force_check && millis() - last_check < 10000) return;
-    dwc_force_check = false;
-    last_check      = millis();
-    if (!rtcOK) return;
-
-    DateTime now;
-    if (!rtcNowValid(now)) return;
-    uint16_t now_min = now.hour() * 60 + now.minute();
-
-    if (dwcConfig.on_min <= dwcConfig.off_min)
-        dwcOutputOn = (now_min >= dwcConfig.on_min && now_min < dwcConfig.off_min);
-    else
-        dwcOutputOn = (now_min >= dwcConfig.on_min || now_min < dwcConfig.off_min);  // ueber Mitternacht
-
-    int idx = findNodeIndex(dwcConfig.target_node_id);
-    if (idx < 0 || !espnow_nodes[idx].online) return;
-    uint8_t bit  = dwcConfig.target_relay_bit & 0x03;
-    uint8_t mask = nodeData[idx].relay_mask;
-    uint8_t want = dwcOutputOn ? (mask | (1 << bit)) : (mask & ~(1 << bit));
-    if (want != mask) {
-        if (espnow_send_relay_mask(dwcConfig.target_node_id, want))
-            dbgPrintf("[DWC] Node %d Bit %d -> %s (%02u:%02u)\n",
-                          dwcConfig.target_node_id, bit, dwcOutputOn ? "EIN" : "AUS",
-                          now.hour(), now.minute());
-    }
-}
-
-// ========== DWC API ==========
-
-void handleApiDwcGet() {
-    JsonDocument doc;
-    doc["enabled"]          = dwcConfig.enabled;
-    doc["target_node_id"]   = dwcConfig.target_node_id;
-    doc["target_relay_bit"] = dwcConfig.target_relay_bit;
-    doc["on_min"]           = dwcConfig.on_min;
-    doc["off_min"]          = dwcConfig.off_min;
-    doc["output_on"]        = dwcOutputOn;
-    String response;
-    serializeJson(doc, response);
-    server.send(200, "application/json", response);
-}
-
-void handleApiDwcSave() {
-    if (server.method() != HTTP_POST) { server.send(405); return; }
-    JsonDocument doc;
-    deserializeJson(doc, server.arg("plain"));
-    if (doc["enabled"].is<bool>())          dwcConfig.enabled          = doc["enabled"];
-    if (doc["target_node_id"].is<int>())    dwcConfig.target_node_id   = constrain((int)doc["target_node_id"],   0, 254);
-    if (doc["target_relay_bit"].is<int>())  dwcConfig.target_relay_bit = constrain((int)doc["target_relay_bit"], 0, 3);
-    if (doc["on_min"].is<int>())            dwcConfig.on_min           = constrain((int)doc["on_min"],  0, 1439);
-    if (doc["off_min"].is<int>())           dwcConfig.off_min          = constrain((int)doc["off_min"], 0, 1439);
-    saveDwcConfig();
-    dwc_force_check = true;
-    server.send(200, "application/json", "{\"success\":true}");
-}
-
 // ========== Raumlicht (manueller Schalter, kein Automatik/Zeitplan) ==========
 // Zeigt/schaltet nur einen Ausgang eines ESP-NOW-Steckdosen-Nodes -- kein eigener Ist-Zustand
 // im RAM/EEPROM, der echte Zustand kommt live aus nodeData[].relay_mask (siehe handleApiRaumlichtGet).
@@ -2644,8 +2643,11 @@ void loopNotify() {
     String sensorProblem = "";
     if (!aht21Ok)             sensorProblem += "AHT21 (Zelt-Klima)\n";
     if (!rtcOK)               sensorProblem += "RTC (Uhrzeit)\n";
-    if (tempVorrat  <= -100)  sensorProblem += "DS18B20 Vorrat\n";
-    if (tempPflanze <= -100)  sensorProblem += "DS18B20 Pflanze\n";
+    // Sind DS18B20-Rollen zugewiesen, gilt eine nicht zugewiesene Rolle als "nicht verbaut"
+    // (z. B. Aufzucht-Steuerung nur mit dem Fuehler auf der Platine) -- kein Ausfall-Alarm
+    const bool dsRollen = ds18b20Config.vorrat_set || ds18b20Config.pflanze_set || ds18b20Config.innen_set;
+    if (tempVorrat  <= -100 && (!dsRollen || ds18b20Config.vorrat_set))   sensorProblem += "DS18B20 Vorrat\n";
+    if (tempPflanze <= -100 && (!dsRollen || ds18b20Config.pflanze_set))  sensorProblem += "DS18B20 Pflanze\n";
     {
         const Rs485SensorData& ms2 = rs485_get_ms2();
         if (ms2.online && !(ms2.status & 0x01)) sensorProblem += "Multisensor Klima (SCD41/AHT21)\n";
@@ -2717,8 +2719,8 @@ void loopNotify() {
             if (heizConfig.enabled && heizConfig.target_node_id == n.node_id)           nodeProblem += ", Heizung";
             if (entfConfig.modus != ENTF_MODUS_AUS && entfConfig.node_id == n.node_id)  nodeProblem += ", Entfeuchter";
             if (co2Config.enabled && co2Config.target_node_id == n.node_id)             nodeProblem += ", CO2";
-            if (dwcConfig.enabled && dwcConfig.target_node_id == n.node_id)             nodeProblem += ", DWC-Licht";
             if (raumlichtConfig.target_node_id == n.node_id)                            nodeProblem += ", Raumlicht";
+            if (lichtIstSteckdose() && lichtSteckdoseConfig.node_id == n.node_id)        nodeProblem += ", Licht";
             nodeProblem += "\n";
         }
         checkAlert(alertNodes, notifyVerbindungEnabled, nodeProblem.length() > 0,
@@ -3539,6 +3541,9 @@ void handleApiOutputGet() {
     JsonDocument doc;
     doc["fan_output"]   = outputConfig.fan_output;
     doc["light_output"] = outputConfig.light_output;
+    doc["light_node"]   = lichtSteckdoseConfig.node_id;
+    doc["light_sel"]    = lichtSteckdoseConfig.relay_sel;
+    doc["light_node_online"] = lichtSdIstStufen() >= 0;
     const Rs485AnalogData& a = rs485_get_analog();
     doc["analog_online"] = a.online;
     if (a.online) {
@@ -3557,10 +3562,26 @@ void handleApiOutputSave() {
     deserializeJson(doc, server.arg("plain"));
     if (doc["fan_output"].is<int>())   outputConfig.fan_output   = constrain((int)doc["fan_output"],   0, 2);
     bool hatteLichtx4 = lichtHatLichtx4();
+    const bool hatteSd = lichtIstSteckdose();
+    const LichtSteckdoseConfig altSd = lichtSteckdoseConfig;
     if (doc["light_output"].is<int>()) outputConfig.light_output = constrain((int)doc["light_output"], 0, LIGHT_OUTPUT_MAX);
+    if (doc["light_node"].is<int>())   lichtSteckdoseConfig.node_id   = constrain((int)doc["light_node"], 0, 254);
+    if (doc["light_sel"].is<int>())    lichtSteckdoseConfig.relay_sel = (int)doc["light_sel"] & 0x0F;
+    if (lichtSteckdoseConfig.relay_sel == 0) lichtSteckdoseConfig.relay_sel = 0x01;
+    saveLichtSteckdoseConfig();
     // Lichtx4 faellt weg (z. B. Kombi -> nur 0-10V): Relais aus, sonst bleiben die Zusatz-
     // kanaele an, weil das Modul danach weder beschrieben noch abgefragt wird.
     if (hatteLichtx4 && !lichtHatLichtx4()) rs485_set_licht_mask(0x00);
+    // Dasselbe fuer die Steckdose: nicht mehr benutzte Licht-Ausgaenge ausschalten
+    if (hatteSd) {
+        uint8_t frei = altSd.relay_sel;
+        if (lichtIstSteckdose() && altSd.node_id == lichtSteckdoseConfig.node_id) frei &= ~lichtSteckdoseConfig.relay_sel;
+        if (frei) lichtSdSchalte(altSd.node_id, frei, 0x00);
+    }
+    if (lichtIstSteckdose() && schedConfig.num_ssr != lichtSdKanaele()) {
+        schedConfig.num_ssr = lichtSdKanaele();
+        saveScheduleConfig();
+    }
     saveOutputConfig();
     applyOutputPollingFlags();
     sched_force_check = true;   // neuen Ausgang sofort beschreiben
@@ -3576,6 +3597,45 @@ static uint32_t wifiRestartAtMs = 0;
 // Manueller Neustart-Knopf (Konfigurationsseite) — nutzt denselben verzoegerten Restart wie
 // die WLAN-Speicherung, damit die HTTP-Antwort noch beim Browser ankommt bevor der ESP32
 // tatsaechlich neu startet.
+// ========== Geraetename (Browser-Titel, Ueberschrift, Meldungen; seit 1.30.0) ==========
+// Leer = Standard ("Grow Center" in der Ueberschrift, "Aeroponik Steuerung" als Titel, keine
+// Kennung in den Meldungen). Die Seite selbst ist statisch (ETag-Cache) -- der Name wird per JS
+// aus /api/devname eingesetzt.
+#define DEVNAME_MAX 32
+static String deviceName;
+
+static void loadDeviceName() {
+    Preferences p;
+    p.begin("devname", true);
+    deviceName = p.getString("name", "");
+    p.end();
+    notifySetDeviceName(deviceName);
+}
+
+void handleApiDevnameGet() {
+    JsonDocument doc;
+    doc["name"] = deviceName;
+    String response;
+    serializeJson(doc, response);
+    server.send(200, "application/json", response);
+}
+
+void handleApiDevnameSave() {
+    if (server.method() != HTTP_POST) { server.send(405); return; }
+    JsonDocument doc;
+    deserializeJson(doc, server.arg("plain"));
+    String n = doc["name"] | "";
+    n.trim();
+    if (n.length() > DEVNAME_MAX) n = n.substring(0, DEVNAME_MAX);
+    deviceName = n;
+    Preferences p;
+    p.begin("devname", false);
+    p.putString("name", deviceName);
+    p.end();
+    notifySetDeviceName(deviceName);
+    server.send(200, "application/json", "{\"success\":true}");
+}
+
 void handleApiSystemRestart() {
     if (server.method() != HTTP_POST) { server.send(405); return; }
     server.send(200, "application/json", "{\"success\":true,\"restarting\":true}");
@@ -3706,7 +3766,6 @@ void setup() {
   loadEntfConfig();
   loadNodeNotify();
   loadVpdConfig();
-  loadDwcConfig();
   loadRaumlichtConfig();
   loadDruckSensorConfig();
   loadDs18b20Config();
@@ -3717,6 +3776,7 @@ void setup() {
   loadNotifyExtraConfig();
   loadWifiConfig();
   loadOutputConfig();
+  if (lichtIstSteckdose()) schedConfig.num_ssr = lichtSdKanaele();   // Kanaele = gewaehlte Ausgaenge
   applyOutputPollingFlags();
 
   // SPI + W5500 Ethernet (vor WiFi, damit lwIP beide Interfaces kennt)
@@ -3903,8 +3963,6 @@ void setup() {
   server.on("/api/entf/save",       HTTP_POST, handleApiEntfSave);
   server.on("/api/vpd",             HTTP_GET,  handleApiVpdGet);
   server.on("/api/vpd/save",        HTTP_POST, handleApiVpdSave);
-  server.on("/api/dwc",             HTTP_GET,  handleApiDwcGet);
-  server.on("/api/dwc/save",        HTTP_POST, handleApiDwcSave);
   server.on("/api/raumlicht",        HTTP_GET,  handleApiRaumlichtGet);
   server.on("/api/raumlicht/save",   HTTP_POST, handleApiRaumlichtSave);
   server.on("/api/raumlicht/toggle", HTTP_POST, handleApiRaumlichtToggle);
@@ -3936,6 +3994,8 @@ void setup() {
   server.on("/api/wifi",            HTTP_GET,  handleApiWifiGet);
   server.on("/api/wifi/save",       HTTP_POST, handleApiWifiSave);
   server.on("/api/system/restart",  HTTP_POST, handleApiSystemRestart);
+  server.on("/api/devname",         HTTP_GET,  handleApiDevnameGet);
+  server.on("/api/devname/save",    HTTP_POST, handleApiDevnameSave);
   server.on("/api/debug/capture",   HTTP_POST, handleApiDebugCapture);
   server.on("/api/rs485log",        handleApiRs485Log);
   server.on("/api/tank",            handleApiTankConfig);
@@ -3969,6 +4029,7 @@ void setup() {
   espnow_set_sensor_callback(onEspNowSensor);
 
   notify_begin();            // Sende-Task fuer Benachrichtigungen (vor dem ersten sendNotification())
+  loadDeviceName();          // Geraetename als Praefix der Meldungen
   loadNotifyVerbindung();
   wifiWatchdogBootCheck();   // Meldung von einem Neustart durch die WLAN-Ueberwachung nachreichen
 
@@ -4117,8 +4178,13 @@ int32_t hx710Read() {
 // Liest einen DS18B20 ueber seine zugewiesene ROM-Adresse, falls vorhanden — sonst als
 // Fallback ueber die alte Bus-Scan-Reihenfolge (fuer Bestandsinstallationen ohne
 // Rollenzuordnung). DEVICE_DISCONNECTED_C (-127), wenn der Sensor nicht gefunden wird.
+// Der Fallback gilt nur, solange noch GAR KEINE Rolle zugewiesen ist: sonst wurde z. B. der
+// einzige Fuehler (Innentemperatur auf der Platine) ueber Index 0 zusaetzlich als "Vorrat"
+// angezeigt (seit 1.30.0). Sind Rollen vergeben, ist eine nicht zugewiesene Rolle "nicht da".
 static float readDs18b20Raw(bool addrSet, const uint8_t* addr, uint8_t fallbackIndex) {
   if (addrSet) return sensors.getTempC(addr);
+  if (ds18b20Config.vorrat_set || ds18b20Config.pflanze_set || ds18b20Config.innen_set)
+    return DEVICE_DISCONNECTED_C;
   return sensors.getTempCByIndex(fallbackIndex);
 }
 
@@ -4392,7 +4458,6 @@ void loop() {
   loopHumidCtrl();
   loopHeizCtrl();
   loopEntfCtrl();
-  loopDwcCtrl();
   loopGehaeuseFan();
   loopFanCtrl();
   loopDruck();
@@ -4473,7 +4538,8 @@ void loop() {
       e.zeltVpd     = ms2.online ? computeVpd(ms2.temp_c, ms2.hum_pct) : 0.0f;
       e.ppfdOk      = ms2.online && (ms2.status & 0x02);   // Bit1 = AS7341 ok
       e.zeltPpfd    = ms2.ppfd;
-      e.lichtMaske  = rs485_get_licht().mask;
+      if (lichtIstSteckdose()) { int ist = lichtSdIstStufen(); e.lichtMaske = ist >= 0 ? ist : lichtSdStufen; }
+      else                       e.lichtMaske = rs485_get_licht().mask;
       const Rs485FanData& fan = rs485_get_fan();
       e.fanOk       = fan.online;
       e.fanPercent  = fan.percent;

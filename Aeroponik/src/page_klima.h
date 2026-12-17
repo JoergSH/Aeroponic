@@ -10,12 +10,13 @@ R"rawliteral(
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
                     <div>
                         <div class="status-label"><span class="de">Licht-Ausgang</span><span class="en">Light Output</span></div>
-                        <select id="outputLight" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
+                        <select id="outputLight" onchange="document.getElementById('outputLightSdRow').style.display = this.value == 5 ? 'grid' : 'none'" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
                             <option value="0" class="i18n-opt" data-de="Lichtx4 (Relais)" data-en="Lichtx4 (Relay)">Lichtx4 (Relais)</option>
                             <option value="1" class="i18n-opt" data-de="RS485-Analogmodul (0-10V)" data-en="RS485 analog module (0-10V)">RS485-Analogmodul (0-10V)</option>
                             <option value="2" class="i18n-opt" data-de="GP8403 I2C-DAC (0-10V)" data-en="GP8403 I2C DAC (0-10V)">GP8403 I2C-DAC (0-10V)</option>
                             <option value="3" class="i18n-opt" data-de="Kombi: Analogmodul (0-10V) + Lichtx4" data-en="Combined: analog module (0-10V) + Lichtx4">Kombi: Analogmodul (0-10V) + Lichtx4</option>
                             <option value="4" class="i18n-opt" data-de="Kombi: GP8403 (0-10V) + Lichtx4" data-en="Combined: GP8403 (0-10V) + Lichtx4">Kombi: GP8403 (0-10V) + Lichtx4</option>
+                            <option value="5" class="i18n-opt" data-de="Steckdosen-Node (Relais)" data-en="Socket node (relay)">Steckdosen-Node (Relais)</option>
                         </select>
                     </div>
                     <div>
@@ -25,6 +26,28 @@ R"rawliteral(
                             <option value="1" class="i18n-opt" data-de="RS485-Analogmodul (0-10V)" data-en="RS485 analog module (0-10V)">RS485-Analogmodul (0-10V)</option>
                             <option value="2" class="i18n-opt" data-de="GP8403 I2C-DAC (0-10V)" data-en="GP8403 I2C DAC (0-10V)">GP8403 I2C-DAC (0-10V)</option>
                         </select>
+                    </div>
+                </div>
+                <!-- nur bei Licht-Ausgang "Steckdosen-Node" (5) sichtbar -->
+                <div id="outputLightSdRow" style="display:none;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
+                    <div>
+                        <div class="status-label"><span class="de">Licht-Steckdose (Node)</span><span class="en">Light socket (node)</span></div>
+                        <select id="outputLightNode" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
+                            <option value="">— keine —</option>
+                        </select>
+                    </div>
+                    <div>
+                        <div class="status-label"><span class="de">Licht-Ausgänge</span><span class="en">Light outputs</span></div>
+                        <div style="display:flex;gap:12px;padding:7px 0;">
+                            <label><input type="checkbox" class="outputLightSel" value="0"> R1</label>
+                            <label><input type="checkbox" class="outputLightSel" value="1"> R2</label>
+                            <label><input type="checkbox" class="outputLightSel" value="2"> R3</label>
+                            <label><input type="checkbox" class="outputLightSel" value="3"> R4</label>
+                        </div>
+                    </div>
+                    <div style="grid-column:1/-1;font-size:0.78em;color:#888;">
+                        <span class="de">Die gewählten Ausgänge sind die Lichtkanäle des Zeitplans (Kanal 1 = erster gewählter Ausgang), die übrigen Ausgänge des Nodes bleiben frei für Heizung, Raumlicht usw. Mit einem Ausgang geht das Licht zu Beginn des Sonnenaufgangs an und zu Beginn des Sonnenuntergangs aus.</span>
+                        <span class="en">The selected outputs are the light channels of the schedule (channel 1 = first selected output); the node's other outputs stay free for heater, room light etc. With one output the light switches on at the start of sunrise and off at the start of sunset.</span>
                     </div>
                 </div>
                 <div style="font-size:0.78em;color:#888;margin-bottom:16px;">
@@ -46,8 +69,8 @@ R"rawliteral(
             <h3 class="section-heading">🌅 <span class="de">Zeitplan-Konfiguration</span><span class="en">Schedule Configuration</span></h3>
             <div class="status-box-info">
                 <div style="font-size:0.78em;color:#888;margin-bottom:12px;">
-                    <span class="de">Ausgang (Lichtx4 / Analog) wird oben unter Geräte festgelegt.</span>
-                    <span class="en">Output (Lichtx4 / Analog) is set above under Devices.</span>
+                    <span class="de">Ausgang (Lichtx4 / Analog / Steckdose) wird oben unter Geräte festgelegt.</span>
+                    <span class="en">Output (Lichtx4 / analog / socket) is set above under Devices.</span>
                 </div>
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
                     <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
@@ -146,58 +169,6 @@ R"rawliteral(
                 </div>
                 <canvas id="lkChart" width="420" height="220" style="width:100%;max-width:420px;display:none;"></canvas>
                 <div id="lkTable" style="margin-top:10px;font-size:0.85em;overflow-x:auto;"></div>
-            </div>
-
-            <!-- DWC-Beleuchtungstimer -->
-            <h3 class="section-heading">💡 DWC-<span class="de">Beleuchtungstimer</span><span class="en">Lighting Timer</span></h3>
-            <div class="status-box-info">
-                <div style="font-size:0.78em;color:#888;margin-bottom:12px;">
-                    <span class="de">Einfacher Ein/Aus-Timer für ein separates DWC-System (kein Sonnenauf-/untergang wie beim Hauptzeitplan) — geschaltet über einen Ausgang eines Steckdosen-Nodes.</span>
-                    <span class="en">Simple on/off timer for a separate DWC system (no dawn/dusk ramp like the main schedule) — switched via an output on a socket node.</span>
-                </div>
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
-                    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-                        <span style="font-size:0.9em;"><span class="de">Aktiv</span><span class="en">Active</span></span>
-                        <input type="checkbox" id="dwcEnabled" style="width:18px;height:18px;">
-                    </label>
-                </div>
-
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
-                    <div>
-                        <div class="status-label"><span class="de">Steckdose (Node)</span><span class="en">Socket (Node)</span></div>
-                        <select id="dwcNode" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
-                            <option value="" id="dwcNodeNoneOpt">— keine —</option>
-                        </select>
-                        <div style="font-size:0.78em;color:#888;margin-top:3px;"><span class="de">Nur online erkannte Steckdosen-Nodes</span><span class="en">Only sockets currently detected online</span></div>
-                    </div>
-                    <div>
-                        <div class="status-label"><span class="de">Ausgang</span><span class="en">Output</span></div>
-                        <select id="dwcRelayBit" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
-                            <option value="0">R1</option>
-                            <option value="1">R2</option>
-                            <option value="2">R3</option>
-                            <option value="3">R4</option>
-                        </select>
-                    </div>
-                </div>
-
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
-                    <div>
-                        <div class="status-label"><span class="de">Ein</span><span class="en">On</span></div>
-                        <input type="time" id="dwcOnTime" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
-                    </div>
-                    <div>
-                        <div class="status-label"><span class="de">Aus</span><span class="en">Off</span></div>
-                        <input type="time" id="dwcOffTime" style="width:100%;padding:7px;border:1px solid #ddd;border-radius:4px;">
-                    </div>
-                </div>
-
-                <div style="display:flex;gap:8px;align-items:center;">
-                    <button onclick="saveDwcConfigForm()"
-                        style="background:#27ae60;color:white;border:none;padding:9px 22px;border-radius:5px;cursor:pointer;font-size:0.95em;">
-                        <span class="de">Speichern</span><span class="en">Save</span></button>
-                    <span id="dwcSaveStatus" style="font-size:0.85em;color:#888;"></span>
-                </div>
             </div>
 
             <!-- Raumlicht: rein manueller Schalter (kein Timer/Automatik), geschaltet ueber einen

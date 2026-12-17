@@ -306,8 +306,8 @@ R"rawliteral(
             if (ncc) ncc.innerHTML = '<div id="nodes_control_loading" style="text-align:center;color:#888;padding:30px;grid-column:1/-1;">' + t('loading') + '</div>';
             ventilKonfigGeladen = false;
             updateData(); updateVentile(); updateNodes(); updateRs485();
-            updateCo2Status(); updateHumidStatus(); updateHeizStatus(); updateEntfStatus(); updateFanStatus(); updateDwcStatus(); updateRaumlichtStatus(); updateGehaeuseFanStatus(); updateLueftmodulStatus();
-            loadTankKonfig(); loadZeitplan(); loadCo2Config(); loadHumidConfig(); loadHeizConfig(true); loadDwcConfig(); loadRaumlichtConfig(); loadGehaeuseFanConfig(); loadUmwaelzConfig(); loadDruckSensorConfigForm(); loadFanConfig(); loadLueftmodulConfig(); rs485OtaStartPolling();
+            updateCo2Status(); updateHumidStatus(); updateHeizStatus(); updateEntfStatus(); updateFanStatus(); updateRaumlichtStatus(); updateGehaeuseFanStatus(); updateLueftmodulStatus();
+            loadTankKonfig(); loadZeitplan(); loadCo2Config(); loadHumidConfig(); loadHeizConfig(true); loadRaumlichtConfig(); loadGehaeuseFanConfig(); loadUmwaelzConfig(); loadDruckSensorConfigForm(); loadFanConfig(); loadLueftmodulConfig(); rs485OtaStartPolling();
             loadWifiConfigForm(); loadLogFileList(); loadRs485LogState(); loadOutputConfig(); loadNotifyConfigForm();
             updateSchedPhase();
             updatePcfUi();
@@ -338,7 +338,6 @@ R"rawliteral(
                 loadHumidConfig();
                 loadHeizConfig();
                 loadEntfConfig();
-                loadDwcConfig();
                 loadRaumlichtConfig();
                 loadFanConfig();
                 loadLueftmodulConfig();
@@ -369,8 +368,8 @@ R"rawliteral(
                     document.getElementById('druckBar').textContent   = d.druckBar;
                     const dsb = document.getElementById('druckSensorBox');
                     if (dsb) dsb.style.display = d.druckSensorEnabled ? '' : 'none';
-                    document.getElementById('tempVorrat').textContent  = d.tempVorrat.toFixed(1);
-                    document.getElementById('tempPflanze').textContent = d.tempPflanze.toFixed(1);
+                    document.getElementById('tempVorrat').textContent  = d.tempVorratOk  === false ? '--' : d.tempVorrat.toFixed(1);
+                    document.getElementById('tempPflanze').textContent = d.tempPflanzeOk === false ? '--' : d.tempPflanze.toFixed(1);
                     document.getElementById('volumenLiter').textContent = d.volumenLiter;
                     const tsl = document.getElementById('tankSensorLive');
                     if (tsl && d.distanzMM !== undefined) tsl.textContent = d.distanzMM + ' mm';
@@ -675,8 +674,8 @@ R"rawliteral(
                 updateCo2NodeOptions((d.nodes || []).filter(n => n.type === 3));
                 updateHumidNodeOptions((d.nodes || []).filter(n => n.type === 3));
                 updateHeizNodeOptions((d.nodes || []).filter(n => n.type === 3));
-                updateDwcNodeOptions((d.nodes || []).filter(n => n.type === 3));
                 updateRaumlichtNodeOptions((d.nodes || []).filter(n => n.type === 3));
+                updateOutputLightNodeOptions((d.nodes || []).filter(n => n.type === 3));
                 updateEspnowBadges(d.nodes || []);
                 renderEspnowDiscovered(d.discovered || []);
             }).catch(() => {});
@@ -1085,9 +1084,9 @@ R"rawliteral(
             const duskEnd   = timeToMin(document.getElementById('schedDuskEnd').value   || '20:00');
             const n = parseInt(document.getElementById('schedNumSsr').value) || 4;
 
-            const kombi = outputLightMode >= 3;
+            const kombi = outputLightMode == 3 || outputLightMode == 4;
             function stepY(m) {
-                if (outputLightMode >= 1) {
+                if (outputLightMode >= 1 && outputLightMode <= 4) {
                     let pct = schedComputeBrightnessPercent(m, dawnStart, dawnEnd, duskStart, duskEnd);
                     if (kombi) pct = pct * schedKombiMax() / 100;
                     return H - 22 - (pct / 100) * (H - 34);
@@ -1165,11 +1164,11 @@ R"rawliteral(
             else if (r.t < r.dd)                { phaseKey = 'phaseDusk'; isTransition = true; }
             el.style.background = isDay ? '#fff3cd' : (isTransition ? '#d4edda' : '#e2e3e5');
             el.style.color = '#333';
-            if (outputLightMode >= 3) {
+            if (outputLightMode == 3 || outputLightMode == 4) {
                 const pct = Math.round(schedComputeBrightnessPercent(schedNowMin, dawnStart, dawnEnd, duskStart, duskEnd) * schedKombiMax() / 100);
                 el.textContent = t(phaseKey) + '  ' + pct + '%' +
                     (schedKombiZusatzAn(schedNowMin, dawnStart, dawnEnd, duskStart, duskEnd) ? ' + Lichtx4' : '');
-            } else if (outputLightMode >= 1) {
+            } else if (outputLightMode >= 1 && outputLightMode <= 4) {
                 const pct = schedComputeBrightnessPercent(schedNowMin, dawnStart, dawnEnd, duskStart, duskEnd);
                 el.textContent = t(phaseKey) + '  ' + pct + '%';
             } else {
@@ -1666,80 +1665,6 @@ R"rawliteral(
             }).catch(() => {});
         }
 
-        // ===== DWC-Beleuchtungstimer =====
-        let dwcConfigLoaded  = false;
-        let dwcPendingNodeId = null;  // aus Config geladen, aber Dropdown evtl. noch leer
-
-        // Wird aus updateNodes() mit der aktuellen Liste der Steckdosen-Nodes (type===3)
-        // aufgerufen, damit das Dropdown immer die tatsaechlich verfuegbaren Ziele zeigt.
-        function updateDwcNodeOptions(steckdosenNodes) {
-            const sel = document.getElementById('dwcNode');
-            if (!sel) return;
-            const prevValue = sel.value;
-            let html = '<option value="">' + t('noneOption') + '</option>';
-            for (const n of steckdosenNodes) {
-                html += `<option value="${n.id}">Node ${n.id}${n.online ? '' : ' (' + t('offlineSuffix') + ')'}</option>`;
-            }
-            sel.innerHTML = html;
-            if (dwcPendingNodeId !== null) {
-                sel.value = String(dwcPendingNodeId);
-                dwcPendingNodeId = null;
-            } else if (prevValue) {
-                sel.value = prevValue;
-            }
-        }
-
-        function loadDwcConfig() {
-            if (dwcConfigLoaded) return;
-            fetch('/api/dwc').then(r => r.json()).then(d => {
-                document.getElementById('dwcEnabled').checked  = d.enabled;
-                document.getElementById('dwcRelayBit').value   = d.target_relay_bit;
-                document.getElementById('dwcOnTime').value     = minToTime(d.on_min);
-                document.getElementById('dwcOffTime').value    = minToTime(d.off_min);
-                dwcPendingNodeId = d.target_node_id || null;
-                document.getElementById('dwcNode').value = dwcPendingNodeId !== null ? String(dwcPendingNodeId) : '';
-                dwcConfigLoaded = true;
-            }).catch(() => {});
-        }
-
-        function saveDwcConfigForm() {
-            const body = {
-                enabled:          document.getElementById('dwcEnabled').checked,
-                target_node_id:   parseInt(document.getElementById('dwcNode').value) || 0,
-                target_relay_bit: parseInt(document.getElementById('dwcRelayBit').value),
-                on_min:           timeToMin(document.getElementById('dwcOnTime').value),
-                off_min:          timeToMin(document.getElementById('dwcOffTime').value),
-            };
-            const st = document.getElementById('dwcSaveStatus');
-            fetch('/api/dwc/save', {
-                method: 'POST',
-                headers: {'Content-Type':'application/json'},
-                body: JSON.stringify(body)
-            }).then(r => r.json()).then(d => {
-                st.style.color = d.success ? '#27ae60' : '#dc3545';
-                st.textContent = d.success ? t('saved') : t('error');
-                if (d.success) setTimeout(()=>st.textContent='',2000);
-            }).catch(() => { st.style.color='#dc3545'; st.textContent=t('connectionError'); });
-        }
-
-        // Startseite: eigene Statuskarte (separates System von der Zelt-Klimasteuerung),
-        // nur sichtbar wenn der Timer aktiv ist.
-        function updateDwcStatus() {
-            fetch('/api/dwc').then(r => r.json()).then(d => {
-                const card = document.getElementById('dwcStatusCard');
-                if (!card) return;
-                card.style.display = d.enabled ? 'block' : 'none';
-                if (!d.enabled) return;
-                const badge = document.getElementById('dwcOutputBadge');
-                if (badge) {
-                    badge.textContent = d.output_on ? t('on') : t('off');
-                    badge.style.background = d.output_on ? '#28a745' : '#6c757d';
-                }
-                const info = document.getElementById('dwcTimerInfo');
-                if (info) info.textContent = minToTime(d.on_min) + ' – ' + minToTime(d.off_min);
-            }).catch(() => {});
-        }
-
         // ===== Raumlicht (manueller Schalter) =====
         let raumlichtConfigLoaded  = false;
         let raumlichtPendingNodeId = null;  // aus Config geladen, aber Dropdown evtl. noch leer
@@ -2209,7 +2134,27 @@ R"rawliteral(
             const row = document.getElementById('schedNumSsrRow');
             if (row) row.style.display = (lightOutput == 0) ? 'grid' : 'none';
             const kRow = document.getElementById('schedKombiRow');
-            if (kRow) kRow.style.display = (lightOutput >= 3) ? 'block' : 'none';
+            if (kRow) kRow.style.display = (lightOutput == 3 || lightOutput == 4) ? 'block' : 'none';
+            const sdRow = document.getElementById('outputLightSdRow');
+            if (sdRow) sdRow.style.display = (lightOutput == 5) ? 'grid' : 'none';
+        }
+
+        // Licht-Steckdose: Node-Dropdown aus updateNodes() (Steckdosen-Nodes, type===3)
+        let outputLightNodePending = null;
+        function updateOutputLightNodeOptions(steckdosenNodes) {
+            const sel = document.getElementById('outputLightNode');
+            if (!sel) return;
+            const prev = outputLightNodePending !== null ? String(outputLightNodePending) : sel.value;
+            let html = '<option value="">' + t('noneOption') + '</option>';
+            let found = false;
+            for (const n of steckdosenNodes) {
+                if (String(n.id) === prev) found = true;
+                html += `<option value="${n.id}">Node ${n.id}${n.online ? '' : ' (' + t('offlineSuffix') + ')'}</option>`;
+            }
+            if (prev && !found) html += `<option value="${prev}">Node ${prev} (${t('offlineSuffix')})</option>`;
+            sel.innerHTML = html;
+            sel.value = prev;
+            outputLightNodePending = null;
         }
 
         // Gemeinsame Auswertung von /api/output: Status-Badges, Analog-Statuszeile und den
@@ -2229,7 +2174,8 @@ R"rawliteral(
             // Fan-Badge bei GP8403 setzt updateFanStatus() selbst (aus /api/fan online).
             const badgeLicht = document.getElementById('badge_licht');
             if (badgeLicht) {
-                if (d.light_output == 1 || d.light_output == 3) badgeLicht.style.background = d.analog_online ? '#28a745' : '#dc3545';
+                if (d.light_output == 5) badgeLicht.style.background = d.light_node_online ? '#28a745' : '#dc3545';
+                else if (d.light_output == 1 || d.light_output == 3) badgeLicht.style.background = d.analog_online ? '#28a745' : '#dc3545';
                 else if (d.light_output == 2 || d.light_output == 4) badgeLicht.style.background = d.gp8403_online ? '#28a745' : '#dc3545';
             }
             const badgeFan = document.getElementById('badge_fan');
@@ -2238,7 +2184,7 @@ R"rawliteral(
             // Verbindungsart-Suffix: -R fuer RS485 (Lichtx4/MARS/Analogmodul), kein Suffix
             // fuer GP8403 (lokaler I2C-DAC, weder RS485 noch ESP-NOW).
             const lichtSuffix = document.getElementById('badge_licht_suffix');
-            if (lichtSuffix) lichtSuffix.textContent = (d.light_output == 2) ? '' : '-R';   // nur reiner GP8403 ohne RS485
+            if (lichtSuffix) lichtSuffix.textContent = (d.light_output == 2) ? '' : (d.light_output == 5) ? '-E' : '-R';   // nur reiner GP8403 ohne RS485
             const fanSuffix = document.getElementById('badge_fan_suffix');
             if (fanSuffix) fanSuffix.textContent = (d.fan_output == 0 || d.fan_output == 1) ? '-R' : '';
 
@@ -2260,6 +2206,14 @@ R"rawliteral(
                 const fanEl   = document.getElementById('outputFan');
                 if (lightEl) lightEl.value = d.light_output;
                 if (fanEl)   fanEl.value   = d.fan_output;
+                const nodeEl = document.getElementById('outputLightNode');
+                if (nodeEl) {
+                    outputLightNodePending = d.light_node || '';
+                    if ([...nodeEl.options].some(o => o.value === String(outputLightNodePending))) {
+                        nodeEl.value = String(outputLightNodePending); outputLightNodePending = null;
+                    }
+                }
+                document.querySelectorAll('.outputLightSel').forEach(cb => cb.checked = ((d.light_sel || 0) >> parseInt(cb.value)) & 1);
                 updateSchedNumSsrVisibility(d.light_output);
                 applyOutputStatus(d);
             }).catch(() => {});
@@ -2267,9 +2221,20 @@ R"rawliteral(
 
         function saveOutputConfigForm() {
             const lightOutput = parseInt(document.getElementById('outputLight').value);
+            let lightSel = 0;
+            document.querySelectorAll('.outputLightSel').forEach(cb => { if (cb.checked) lightSel |= 1 << parseInt(cb.value); });
+            const lightNode = parseInt(document.getElementById('outputLightNode').value) || 0;
+            const st0 = document.getElementById('outputSaveStatus');
+            if (lightOutput == 5 && (!lightNode || !lightSel)) {
+                st0.style.color = '#dc3545';
+                st0.textContent = currentLang === 'en' ? 'Select a socket node and at least one output' : 'Steckdosen-Node und mindestens einen Ausgang wählen';
+                return;
+            }
             const body = {
                 light_output: lightOutput,
                 fan_output:   parseInt(document.getElementById('outputFan').value),
+                light_node:   lightNode,
+                light_sel:    lightSel || 1,
             };
             const st = document.getElementById('outputSaveStatus');
             fetch('/api/output/save', {
@@ -2279,8 +2244,44 @@ R"rawliteral(
             }).then(r => r.json()).then(d => {
                 st.style.color = d.success ? '#27ae60' : '#dc3545';
                 st.textContent = d.success ? t('saved') : t('error');
-                if (d.success) { updateSchedNumSsrVisibility(lightOutput); setTimeout(()=>st.textContent='',2000); }
+                if (d.success) {
+                    updateSchedNumSsrVisibility(lightOutput);
+                    if (lightOutput == 5) {   // Kanalzahl = gewaehlte Ausgaenge (setzt der Server)
+                        const nEl = document.getElementById('schedNumSsr');
+                        let n = 0; for (let b = 0; b < 4; b++) if ((lightSel >> b) & 1) n++;
+                        if (nEl) nEl.value = n || 1;
+                        if (schedLoaded) { drawSchedChart(); updateSchedPhase(); }
+                    }
+                    setTimeout(()=>st.textContent='',2000);
+                }
             }).catch(() => { st.style.color='#dc3545'; st.textContent=t('connectionError'); });
+        }
+
+        // Geraetename: Browser-Titel + Ueberschrift (die Seite ist statisch, daher per JS)
+        function applyDeviceName(name) {
+            document.title = name || 'Aeroponik Steuerung';
+            const h = document.getElementById('devNameHeader');
+            if (h) h.textContent = name || 'Grow Center';
+        }
+        function loadDeviceName() {
+            fetch('/api/devname').then(r => r.json()).then(d => {
+                applyDeviceName(d.name);
+                const inp = document.getElementById('devNameInput');
+                if (inp && document.activeElement !== inp) inp.value = d.name || '';
+            }).catch(() => {});
+        }
+        function saveDeviceName() {
+            const name = document.getElementById('devNameInput').value.trim();
+            const st = document.getElementById('devNameStatus');
+            fetch('/api/devname/save', {
+                method: 'POST',
+                headers: {'Content-Type':'application/json'},
+                body: JSON.stringify({ name })
+            }).then(r => r.json()).then(d => {
+                st.style.color = d.success ? '#27ae60' : '#dc3545';
+                st.textContent = d.success ? t('saved') : t('error');
+                if (d.success) { applyDeviceName(name); setTimeout(() => st.textContent = '', 2000); }
+            }).catch(() => { st.style.color = '#dc3545'; st.textContent = t('connectionError'); });
         }
 
         // System-Neustart
@@ -3270,7 +3271,6 @@ R"rawliteral(
                 updateFlowMonStatus();
                 updateOutputStatus();
                 updateSchedManualStatus();
-                updateDwcStatus();
                 updateRaumlichtStatus();
                 updateGehaeuseFanStatus();
                 updateLueftmodulStatus();
@@ -3279,6 +3279,7 @@ R"rawliteral(
                 schedTick();
             }
         }
+        loadDeviceName();
         applyLangButtons();
         applyThemeButton();
         applyOptionTranslations();
@@ -3298,7 +3299,6 @@ R"rawliteral(
         lichtKalibLoad();
         loadOutputConfig();
         updateSchedManualStatus();
-        updateDwcStatus();
         updateRaumlichtStatus();
         updateGehaeuseFanStatus();
         updateLueftmodulStatus();

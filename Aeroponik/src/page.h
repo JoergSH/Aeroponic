@@ -720,7 +720,7 @@ const char* htmlPage = R"rawliteral(
 <body>
     <div class="container">
         <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:14px;margin-bottom:10px;">
-            <h1 style="margin:0;">🌿 Grow Center</h1>
+            <h1 style="margin:0;">🌿 <span id="devNameHeader">Grow Center</span></h1>
             <div style="display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;">
                 <div id="ahtRow" style="font-size:1em;color:#555;white-space:nowrap;display:none;">
                     🌡️ <span id="ahtTemp">--</span>°C &nbsp; 💧 <span id="ahtHum">--</span>%<span id="ens160Co2Wrap" style="display:none;"> &nbsp; 🫧 <span id="ens160Co2">--</span> ppm CO2</span>

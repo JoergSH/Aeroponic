@@ -78,7 +78,7 @@ static void handleStatus() {
     doc["uptime_s"] = millis() / 1000;
     if (WiFi.status() == WL_CONNECTED)
         doc["wifi"] = String(WiFi.SSID()) + " · " + WiFi.localIP().toString() + " · Kanal " + WiFi.channel() +
-                      " · Empfang " + WiFi.RSSI() + " dBm · Sendeleistung " + String(WiFi.getTxPower() / 4.0f, 1) + " dBm";
+                      " · Empfang " + WiFi.RSSI() + " dBm · Sendeleistung " + String((int)WiFi.getTxPower() / 4.0f, 1) + " dBm";
     else
         doc["wifi"] = String("nicht verbunden · Hotspot ") + AP_SSID + " (" + WiFi.softAPIP().toString() + ")";
     sendJson(doc);

@@ -7,7 +7,7 @@
 // ========== Firmware-Version ==========
 // Bei jeder Änderung hochzählen — wird im Webinterface unter System angezeigt,
 // damit erkennbar ist ob ein Upload tatsächlich angekommen ist.
-#define FW_VERSION "1.29.3"
+#define FW_VERSION "1.30.0"
 
 // ========== WiFi Konfiguration ==========
 // SSID/Passwort des Heim-WLANs liegen NICHT mehr im Quellcode — siehe wifictrl.h.
@@ -69,8 +69,9 @@ extern bool USE_ACCESS_POINT;
 //  75–172: WifiConfig (ssid[33] + password[65] = 98 Bytes)
 //  173:    Ausgangs-Konfiguration Magic Byte
 //  174–175: OutputConfig (2 Bytes)
-//  176:    DWC-Timer Magic Byte
-//  177–186: DwcTimerConfig (bis zu 10 Bytes)
+//  176:    Licht-Steckdose Magic Byte (bis 1.29.x DWC-Timer, Magic 0x3A)
+//  177–178: LichtSteckdoseConfig (2 Bytes)
+//  179–186: frei (ehemals DWC-Timer)
 //  187:    Ventil-"Gleiche Zeiten" Magic Byte
 //  188:    Ventil-"Gleiche Zeiten" Wert (1 Byte)
 //  189–190: frei (ehemals Zeltlüfter, entfallen mit dem SMD-Board)
@@ -109,15 +110,16 @@ extern bool USE_ACCESS_POINT;
 #define EEPROM_WIFI_MAGIC_BYTE  0x4E
 #define EEPROM_WIFI_BASE        75
 //  173:    Ausgangs-Konfiguration Magic Byte (Licht/Luefter: Lichtx4/MARS vs. Analogmodul)
-//  174–175: OutputConfig (2 Bytes) — Rest (176–179) bleibt Reserve
+//  174–175: OutputConfig (2 Bytes), 176–178 Licht-Steckdose (siehe unten)
 #define EEPROM_OUTPUT_MAGIC_ADDR 173
 #define EEPROM_OUTPUT_MAGIC_BYTE 0x61
 #define EEPROM_OUTPUT_BASE       174
 
-// DWC-Beleuchtungstimer (separates System, ueber Steckdosen-Node-Ausgang geschaltet)
-#define EEPROM_DWC_MAGIC_ADDR    176
-#define EEPROM_DWC_MAGIC_BYTE    0x3A
-#define EEPROM_DWC_BASE          177
+// Lichtausgang Steckdosen-Node (Node + gewaehlte Ausgaenge), siehe outputctrl.h. Belegt den Platz
+// des entfallenen DWC-Timers (bis 1.29.x, Magic 0x3A) -- neues Magic, alte Daten werden ignoriert.
+#define EEPROM_LICHTSD_MAGIC_ADDR 176
+#define EEPROM_LICHTSD_MAGIC_BYTE 0x7B
+#define EEPROM_LICHTSD_BASE       177
 
 // Ventile: "Gleiche Zeiten fuer alle" Batch-Modus — eigener Magic-Bereich, weil das Feld
 // nachtraeglich zum urspruenglichen Ventilkonfig-Layout (Magic bei EEPROM_MAGIC_ADDR)

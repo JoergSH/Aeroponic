@@ -254,6 +254,15 @@ static QueuedNotify      notifyQueue[NOTIFY_QUEUE_LEN];
 static uint8_t           notifyQueueHead = 0, notifyQueueCount = 0;
 static SemaphoreHandle_t notifyQueueMutex = nullptr;
 
+static String deviceNamePrefix;   // "[Name] " oder leer
+
+void notifySetDeviceName(const String& name) {
+    String p = name.length() ? "[" + name + "] " : String();
+    if (notifyQueueMutex) xSemaphoreTake(notifyQueueMutex, portMAX_DELAY);
+    deviceNamePrefix = p;
+    if (notifyQueueMutex) xSemaphoreGive(notifyQueueMutex);
+}
+
 static void enqueue(const String& message, uint8_t kanaele) {
     if (!notifyQueueMutex) return;
     xSemaphoreTake(notifyQueueMutex, portMAX_DELAY);
@@ -264,7 +273,7 @@ static void enqueue(const String& message, uint8_t kanaele) {
         notifyQueueCount--;
     }
     QueuedNotify& q = notifyQueue[(notifyQueueHead + notifyQueueCount) % NOTIFY_QUEUE_LEN];
-    q.text     = message;
+    q.text     = deviceNamePrefix + message;
     q.queuedMs = millis();
     q.kanaele  = kanaele;
     notifyQueueCount++;
